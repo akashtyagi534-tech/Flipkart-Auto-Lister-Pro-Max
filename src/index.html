@@ -2,201 +2,214 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
-  <meta name="theme-color" content="#0b1220" />
-  <title>Flipkart Auto-Lister Pro Max</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, maximum-scale=1" />
+  <meta name="theme-color" content="#f4f7fb" />
+  <link rel="icon" type="image/svg+xml" href="./assets/logo.svg" />
+  <title>ListFlow AI · Flipkart Bulk Lister</title>
   <link rel="stylesheet" href="/style.css" />
 </head>
 <body>
-  <div class="app-shell">
+  <main class="app" id="app">
 
-    <!-- ================= Connection bar ================= -->
-    <header class="topbar">
-      <div class="brand-lockup">
-        <div class="logo">F</div>
-        <div>
-          <h1>Auto-Lister <span>Pro Max</span></h1>
-          <p class="tagline">AI studio · bulk listing · zero mobile stalls</p>
-        </div>
+    <!-- ===================== APP BAR ===================== -->
+    <header class="appbar">
+      <div class="logo-badge" aria-hidden="true">
+        <svg viewBox="0 0 48 48" width="38" height="38" role="img">
+          <defs>
+            <linearGradient id="lg" x1="0" y1="0" x2="1" y2="1">
+              <stop offset="0%" stop-color="#2563eb" />
+              <stop offset="55%" stop-color="#0ea5e9" />
+              <stop offset="100%" stop-color="#10b981" />
+            </linearGradient>
+          </defs>
+          <rect x="2" y="2" width="44" height="44" rx="13" fill="url(#lg)" />
+          <path d="M15 13h6v17h11v6H15z" fill="#ffffff" />
+          <path d="M31 12l3.2 3.2L39 12l1.6 1.6-4.8 4.8L40.6 23 39 24.6l-4.8-4.8-4.8 4.8L27.8 23l4.8-4.8-4.8-4.8z" fill="#d1fae5" opacity=".95" />
+        </svg>
       </div>
-
-      <div class="server-block">
-        <label for="server-url">Railway Server URL</label>
-        <div class="server-row">
-          <input id="server-url" type="url" inputmode="url" autocomplete="off"
-                 placeholder="https://your-app.up.railway.app" />
-          <button id="btn-connect" class="btn btn-ghost" type="button">Connect</button>
-        </div>
-        <div class="connection-line">
-          <span id="conn-badge" class="badge badge-offline">Offline</span>
-          <span id="health-note" class="muted tiny">Not connected</span>
-        </div>
+      <div class="appbar-titles">
+        <h1>ListFlow <span>AI</span></h1>
+        <p>Smart Flipkart bulk lister</p>
       </div>
-
-      <button id="btn-sync-login" class="btn btn-outline sync-btn" type="button">
-        🔐 1-Tap Login &amp; Sync Flipkart Session
-      </button>
-      <p id="sync-status" class="status-line" role="status"></p>
+      <button id="btn-settings" class="icon-btn" type="button" aria-label="AI keys and settings">⚙️</button>
     </header>
 
-    <main>
-      <!-- ================= Product ================= -->
+    <div class="scroll-area">
+
+      <!-- ===================== SERVER ===================== -->
+      <section class="connect-strip">
+        <div class="connect-row">
+          <input id="server-url" type="url" inputmode="url" autocomplete="off"
+                 placeholder="https://your-app.up.railway.app" aria-label="Railway server URL" />
+          <button id="btn-connect" class="btn btn-tonal" type="button">Connect</button>
+        </div>
+        <div class="connect-meta">
+          <span id="conn-badge" class="badge badge-offline">Offline</span>
+          <span id="health-note" class="hint">Enter your server URL to begin</span>
+        </div>
+      </section>
+
+      <!-- ===================== PROFILE ===================== -->
+      <section class="card" id="profile-card">
+        <div class="card-head">
+          <div>
+            <h2>Brand &amp; seller profile</h2>
+            <p class="hint">Saved once, reused for every listing</p>
+          </div>
+          <span id="profile-status" class="pill pill-muted">Not saved</span>
+        </div>
+
+        <div id="profile-summary" class="summary-pill" hidden>
+          <span id="brand-summary-text">Brand: — • GST: —%</span>
+          <button id="btn-edit-profile" class="btn btn-link" type="button">Edit</button>
+        </div>
+
+        <div id="profile-form" class="form-grid">
+          <label class="field">
+            <span>Brand name</span>
+            <input id="p-brand" type="text" placeholder="e.g. Aura Lifestyle" />
+          </label>
+          <label class="field">
+            <span>Trademark status</span>
+            <select id="p-trademark">
+              <option value="Registered">Registered</option>
+              <option value="Applied">Applied</option>
+              <option value="Unregistered">Unregistered</option>
+            </select>
+          </label>
+          <label class="field">
+            <span>Default GST %</span>
+            <input id="p-gst" type="number" min="0" max="28" step="0.5" value="18" />
+          </label>
+          <label class="field">
+            <span>HSN code</span>
+            <input id="p-hsn" type="text" inputmode="numeric" value="33049900" />
+          </label>
+          <label class="field">
+            <span>Country of origin</span>
+            <input id="p-country" type="text" value="India" />
+          </label>
+          <label class="field">
+            <span>Default stock qty</span>
+            <input id="p-stock" type="number" min="1" value="100" />
+          </label>
+          <label class="field field-wide">
+            <span>Selling price margin % <em>(below MRP)</em></span>
+            <div class="margin-row">
+              <input id="p-margin" type="range" min="5" max="80" step="1" value="35" />
+              <output id="p-margin-value" class="margin-value">35%</output>
+            </div>
+          </label>
+          <button id="btn-save-profile" class="btn btn-primary span-2" type="button">Save profile</button>
+        </div>
+      </section>
+
+      <!-- ===================== PHOTOS ===================== -->
       <section class="card">
         <div class="card-head">
-          <h2>1 · Product &amp; Catalogue</h2>
-          <span class="chip-soft">5 – 500 variations</span>
+          <div>
+            <h2>Product photos</h2>
+            <p class="hint">Up to 6 · first photo becomes the main image</p>
+          </div>
+          <span id="photo-count" class="pill">0/6</span>
         </div>
+        <label id="dropzone" class="dropzone" for="image-input">
+          <input id="image-input" type="file" accept="image/*" multiple hidden />
+          <span class="dz-icon">📸</span>
+          <strong>Tap to add photos</strong>
+          <small>or drag &amp; drop · JPG, PNG, WEBP</small>
+        </label>
+        <div id="thumbs" class="thumbs"></div>
+      </section>
 
-        <div class="grid-2">
-          <label class="field">
+      <!-- ===================== PRODUCT ===================== -->
+      <section class="card">
+        <div class="card-head">
+          <div>
+            <h2>Product details</h2>
+            <p class="hint">AI detects category, colour and fabric</p>
+          </div>
+        </div>
+        <div class="form-grid">
+          <label class="field field-wide">
             <span>Product name</span>
-            <input id="product-name" type="text" placeholder="e.g. Herbal Hair Oil" />
+            <input id="product-name" type="text" placeholder="e.g. Cotton Printed Kurti" />
           </label>
-          <label class="field">
-            <span>Brand</span>
-            <input id="brand" type="text" placeholder="e.g. NatureGlow" />
-          </label>
-        </div>
-
-        <div class="grid-2">
-          <label class="field">
-            <span>Vertical / Category</span>
-            <input id="vertical" type="text" value="Home &amp; Kitchen" />
-          </label>
-          <label class="field upload-field">
-            <span>Product photo <em>(optional — a neutral product image is used if blank)</em></span>
-            <input id="image-file" type="file" accept="image/*" />
-          </label>
-        </div>
-
-        <div class="image-preview-row" id="image-preview" hidden>
-          <img id="image-preview-img" alt="Selected product preview" />
-          <button id="btn-clear-image" class="btn btn-ghost btn-xs" type="button">Remove</button>
-        </div>
-
-        <div class="grid-2">
           <label class="field">
             <span>MRP (₹)</span>
-            <input id="mrp" type="number" min="1" step="1" value="499" />
+            <input id="mrp" type="number" min="1" step="1" value="999" />
           </label>
           <label class="field">
-            <span>Selling price (₹)</span>
-            <input id="selling" type="number" min="1" step="1" value="349" />
+            <span>Category hint <em>(optional)</em></span>
+            <input id="vertical" type="text" placeholder="Clothing / Home" />
           </label>
         </div>
-
-        <div class="field">
-          <span>Price ladder</span>
-          <div class="segmented" id="ladder-toggle">
-            <button class="seg active" data-mode="same" type="button">Same Price</button>
-            <button class="seg" data-mode="ladder" type="button">Smart Price Ladder</button>
-          </div>
-        </div>
-
-        <div class="field">
-          <span>Batch size — tap a chip</span>
-          <div class="chip-row" id="batch-chips">
-            <button class="batch-chip" data-count="5" type="button">5</button>
-            <button class="batch-chip" data-count="10" type="button">10</button>
-            <button class="batch-chip" data-count="15" type="button">15</button>
-            <button class="batch-chip" data-count="20" type="button">20</button>
-            <button class="batch-chip" data-count="25" type="button">25</button>
-            <button class="batch-chip" data-count="30" type="button">30</button>
-            <button class="batch-chip" data-count="50" type="button">50</button>
-            <button class="batch-chip" data-count="100" type="button">100</button>
-            <button class="batch-chip" data-count="500" type="button">500</button>
-          </div>
-          <p class="muted tiny">Selected: <strong id="batch-count-label">20</strong> variations</p>
-        </div>
+        <div id="gen-skeleton" class="skeleton-list" hidden></div>
+        <button id="btn-generate" class="btn btn-primary cta" type="button">✨ Generate Smart Listings</button>
+        <p id="gen-status" class="hint center" role="status"></p>
       </section>
 
-      <!-- ================= AI keys ================= -->
-      <section class="card">
-        <details class="drawer">
-          <summary>
-            <h2>2 · Multi-AI Key Vault</h2>
-            <span class="muted tiny">keys stay in this device's local storage</span>
-          </summary>
-          <div class="grid-2">
-            <label class="field"><span>Gemini key 1</span><input class="key" id="gemini-1" type="password" /></label>
-            <label class="field"><span>Gemini key 2</span><input class="key" id="gemini-2" type="password" /></label>
-            <label class="field"><span>Gemini key 3</span><input class="key" id="gemini-3" type="password" /></label>
-            <label class="field"><span>Gemini key 4</span><input class="key" id="gemini-4" type="password" /></label>
-            <label class="field"><span>Gemini key 5</span><input class="key" id="gemini-5" type="password" /></label>
-            <label class="field"><span>OpenRouter key</span><input class="key" id="openrouter-key" type="password" /></label>
-            <label class="field"><span>ImgBB free key</span><input class="key" id="imgbb-key" type="password" /></label>
-            <label class="field"><span>Fal.ai key <em>(optional)</em></span><input class="key" id="fal-key" type="password" /></label>
-          </div>
-        </details>
-      </section>
-
-      <!-- ================= Seller defaults ================= -->
-      <section class="card">
-        <details class="drawer">
-          <summary>
-            <h2>3 · Seller Defaults Drawer</h2>
-            <span class="muted tiny">used for every generated variation</span>
-          </summary>
-          <div class="grid-2">
-            <label class="field"><span>Brand</span><input id="d-brand" type="text" /></label>
-            <label class="field"><span>HSN</span><input id="d-hsn" type="text" value="33049900" /></label>
-            <label class="field"><span>Tax code</span><input id="d-tax" type="text" value="GST_18" /></label>
-            <label class="field"><span>Shelf life</span><input id="d-shelf" type="text" value="24 months" /></label>
-            <label class="field field-wide"><span>Manufacturer details</span><input id="d-manufacturer" type="text" /></label>
-            <label class="field field-wide"><span>Packer details</span><input id="d-packer" type="text" /></label>
-            <label class="field"><span>Weight (kg)</span><input id="d-weight" type="number" step="0.01" value="0.5" /></label>
-            <label class="field"><span>Stock</span><input id="d-stock" type="number" value="100" /></label>
-            <label class="field"><span>Length (cm)</span><input id="d-length" type="number" step="0.1" value="20" /></label>
-            <label class="field"><span>Breadth (cm)</span><input id="d-breadth" type="number" step="0.1" value="15" /></label>
-            <label class="field"><span>Height (cm)</span><input id="d-height" type="number" step="0.1" value="10" /></label>
-            <label class="field"><span>Procurement SLA (days)</span><input id="d-sla" type="number" value="2" /></label>
-          </div>
-        </details>
-      </section>
-
-      <!-- ================= CTA ================= -->
-      <button id="cta" class="btn btn-primary cta" type="button">
-        🚀 Generate Studio Photos &amp; Auto-List on Flipkart
-      </button>
-      <p id="cta-error" class="error-line" role="alert"></p>
-
-      <!-- ================= Progress ================= -->
-      <section id="progress-card" class="card progress-card" hidden>
+      <!-- ===================== PREVIEW ===================== -->
+      <section class="card" id="preview-card" hidden>
         <div class="card-head">
-          <h2>Server progress</h2>
-          <span id="progress-pct" class="chip-soft">0%</span>
+          <div>
+            <h2>Ready listings</h2>
+            <p id="preview-meta" class="hint"></p>
+          </div>
+          <span id="preview-count" class="pill pill-green"></span>
         </div>
-        <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
-        <ol class="stages" id="stage-list">
-          <li data-stage="1"><span class="dot"></span><div><strong>Stage 1</strong><small>Rendering 4 Studio 1200x1200 Photos</small></div></li>
-          <li data-stage="2"><span class="dot"></span><div><strong>Stage 2</strong><small>Hosting Permanent .jpg Links</small></div></li>
-          <li data-stage="3"><span class="dot"></span><div><strong>Stage 3</strong><small>Downloading Official Flipkart Template</small></div></li>
-          <li data-stage="4"><span class="dot"></span><div><strong>Stage 4</strong><small>Mapping N Variations &amp; Price Ladder</small></div></li>
-          <li data-stage="5"><span class="dot"></span><div><strong>Stage 5</strong><small>Uploading to Flipkart Bulk QC + Download .xlsx Backup</small></div></li>
-        </ol>
-        <p id="job-state" class="muted tiny"></p>
+        <div id="size-chips" class="chip-row"></div>
+        <ul id="preview-rows" class="preview-rows"></ul>
+        <button id="btn-open-flipkart" class="btn btn-primary cta" type="button">🚀 Open Flipkart Bulk Listing</button>
+        <p class="hint center small">Install the ListFlow overlay in your browser to auto-fill Flipkart's template.</p>
+        <button id="btn-server-list" class="btn btn-ghost" type="button">Run server auto-list instead</button>
+        <div id="job-status" class="job-status" hidden>
+          <div class="progress-track"><div id="job-bar" class="progress-bar"></div></div>
+          <p id="job-log" class="hint small"></p>
+        </div>
       </section>
 
-      <!-- ================= Results ================= -->
-      <section id="results" class="card" hidden>
-        <div class="card-head"><h2>Results</h2><span id="result-count" class="chip-soft"></span></div>
-        <div id="warning-box" class="warning-box" hidden></div>
-        <div id="image-grid" class="image-grid"></div>
-        <div class="result-actions">
-          <button id="download-xlsx" class="btn btn-primary" type="button">📥 Download Filled Flipkart .xlsx</button>
-          <span id="upload-status" class="muted tiny"></span>
-        </div>
-        <details class="drawer logs-drawer">
-          <summary><h3>Server log</h3></summary>
-          <ul id="log-list" class="log-list"></ul>
-        </details>
-      </section>
-    </main>
+      <footer class="footer">
+        <span>ListFlow AI · 1200×1200 studio · apparel sizes · public HTTPS images</span>
+      </footer>
+    </div>
+  </main>
 
-    <footer class="footer">
-      <span>Railway-side Playwright · no mobile WebView stalls · no fake timers</span>
-    </footer>
+  <!-- ===================== SETTINGS SHEET ===================== -->
+  <div id="settings-sheet" class="sheet-backdrop" hidden>
+    <div class="sheet" role="dialog" aria-modal="true" aria-label="AI keys">
+      <div class="sheet-handle"></div>
+      <div class="sheet-head">
+        <h2>AI keys &amp; overlay</h2>
+        <button id="sheet-close" class="icon-btn" type="button" aria-label="Close">✕</button>
+      </div>
+      <p class="hint">Keys stay in this device only. With no keys, deterministic fallbacks are used.</p>
+
+      <div class="session-box">
+        <div>
+          <strong>Flipkart seller session</strong>
+          <p class="hint">Needed only for server auto-list. Log in once, cookies sync to your backend.</p>
+        </div>
+        <button id="btn-sync-session" class="btn btn-tonal-dark" type="button">🔐 Sync session</button>
+      </div>
+      <div class="form-grid">
+        <label class="field"><span>Gemini key 1</span><input id="gemini-1" class="key" type="password" /></label>
+        <label class="field"><span>Gemini key 2</span><input id="gemini-2" class="key" type="password" /></label>
+        <label class="field"><span>Gemini key 3</span><input id="gemini-3" class="key" type="password" /></label>
+        <label class="field"><span>Gemini key 4</span><input id="gemini-4" class="key" type="password" /></label>
+        <label class="field"><span>Gemini key 5</span><input id="gemini-5" class="key" type="password" /></label>
+        <label class="field"><span>OpenRouter key</span><input id="openrouter-key" class="key" type="password" /></label>
+        <label class="field"><span>ImgBB key</span><input id="imgbb-key" class="key" type="password" /></label>
+        <label class="field"><span>Fal.ai key <em>(optional)</em></span><input id="fal-key" class="key" type="password" /></label>
+      </div>
+      <a id="overlay-link" class="btn btn-tonal overlay-link" href="./flipkart-overlay.user.js" download>
+        ⬇️ Download Flipkart overlay (desktop)
+      </a>
+      <button id="btn-save-keys" class="btn btn-primary" type="button">Save keys</button>
+    </div>
   </div>
+
+  <div id="toast" class="toast" hidden></div>
 
   <script type="module" src="/main.js"></script>
 </body>

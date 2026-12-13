@@ -58,6 +58,13 @@ generate_catalog_rows = _load("ai_catalog", "generate_catalog_rows")
 fill_template = _load("template_mapper", "fill_template")
 FlipkartBot = _load("flipkart_bot", "FlipkartBot")
 
+try:
+    import catalog_preview as _preview
+except Exception as _preview_exc:  # pragma: no cover - defensive bootstrap
+    _preview = None
+    _IMPORT_ERRORS["catalog_preview"] = str(_preview_exc)
+    log.warning("Preview module unavailable: %s", _preview_exc)
+
 app = FastAPI(title="Flipkart Auto-Lister Pro Max", version="1.0.0")
 app.add_middleware(
     CORSMiddleware,
@@ -114,6 +121,20 @@ class SyncCookiesRequest(BaseModel):
     verify: bool = True
 
 
+class PreviewRequest(BaseModel):
+    product_name: str = Field(min_length=1)
+    brand: str = ""
+    vertical: str = ""
+    base_mrp: float = Field(default=999, gt=0)
+    margin_percent: float = 35
+    images_base64: list[str] = Field(default_factory=list, max_length=6)
+    gemini_keys: list[str] = Field(default_factory=list)
+    openrouter_key: str | None = None
+    imgbb_key: str | None = None
+    public_base_url: str | None = None
+    seller_defaults: dict[str, Any] = Field(default_factory=dict)
+
+
 class BulkListRequest(BaseModel):
     product_name: str = Field(min_length=1)
     brand: str = ""
@@ -134,6 +155,10 @@ class BulkListRequest(BaseModel):
     mode: str = "full"
     blank_template_base64: str | None = None
     skip_upload: bool = False
+    # Rows produced by /api/preview/generate. When provided they are used
+    # verbatim (including apparel Size / Group ID columns) instead of rerunning
+    # the generic catalogue expander.
+    catalog_rows: list[dict[str, Any]] = Field(default_factory=list)
 
 
 # --------------------------------------------------------------------------- #
@@ -329,9 +354,19 @@ async def run_bulk_job(job_id: str, payload: dict[str, Any]) -> None:
         catalog_input = dict(payload)
         urls = [img.get("url") for img in studio]
         catalog_input["image_urls"] = payload.get("image_urls") or urls
-        rows = await generate_catalog_rows(catalog_input)
+        if payload.get("catalog_rows"):
+            rows = [dict(row) for row in payload["catalog_rows"]]
+            if not any(row.get("Main Image URL") for row in rows):
+                for index, row in enumerate(rows):
+                    row["Main Image URL"] = urls[0] if urls else ""
+                    row["Other Image URL 1"] = urls[1] if len(urls) > 1 else ""
+                    row["Other Image URL 2"] = urls[2] if len(urls) > 2 else ""
+                    row["Other Image URL 3"] = urls[3] if len(urls) > 3 else ""
+            _log(job, f"Stage 4/5: using {len(rows)} pre-generated smart-listing rows")
+        else:
+            rows = await generate_catalog_rows(catalog_input)
+            _log(job, f"Stage 4/5: generated {len(rows)} unique QC-safe variations")
         job["rows_generated"] = len(rows)
-        _log(job, f"Stage 4/5: generated {len(rows)} unique QC-safe variations")
         if blank_path is None:
             from template_mapper import make_blank_template
 
@@ -403,6 +438,7 @@ def health() -> dict[str, Any]:
             "ai_catalog": generate_catalog_rows is not None,
             "template_mapper": fill_template is not None,
             "flipkart_bot": FlipkartBot is not None,
+            "catalog_preview": _preview is not None,
         },
         "import_errors": _IMPORT_ERRORS,
     }
@@ -435,6 +471,41 @@ async def sync_cookies(body: SyncCookiesRequest) -> JSONResponse:
             "message": message,
         }
     )
+
+
+@app.post("/api/preview/generate")
+async def preview_generate(body: PreviewRequest, request: Request) -> JSONResponse:
+    """Smart-listing preview: host photos, detect attributes, expand apparel."""
+    if _preview is None:
+        raise HTTPException(status_code=503, detail="Preview engine unavailable")
+    if not body.images_base64:
+        raise HTTPException(status_code=400, detail="Add at least one product photo")
+    payload = body.model_dump()
+    payload["public_base_url"] = body.public_base_url or str(request.base_url).rstrip("/")
+    result = await _preview.build_preview(payload)
+    return JSONResponse(result)
+
+
+@app.get("/api/preview/latest")
+def preview_latest() -> JSONResponse:
+    """Latest catalogue, used when the overlay already knows the server URL."""
+    if _preview is None:
+        raise HTTPException(status_code=503, detail="Preview engine unavailable")
+    result = _preview.latest_catalog()
+    if result is None:
+        raise HTTPException(status_code=404, detail="No catalogue generated yet")
+    return JSONResponse(result)
+
+
+@app.get("/api/preview/{catalog_id}")
+def preview_get(catalog_id: str) -> JSONResponse:
+    """Fetch a stored catalogue for the Flipkart overlay handoff."""
+    if _preview is None:
+        raise HTTPException(status_code=503, detail="Preview engine unavailable")
+    result = _preview.load_catalog(catalog_id)
+    if result is None:
+        raise HTTPException(status_code=404, detail="Unknown catalog_id")
+    return JSONResponse(result)
 
 
 @app.post("/api/jobs/bulk-list")

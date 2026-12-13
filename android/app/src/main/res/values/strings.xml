@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Flipkart Auto-Lister Pro Max</string>
-    <string name="title_activity_main">Flipkart Auto-Lister Pro Max</string>
+    <string name="app_name">ListFlow AI</string>
+    <string name="title_activity_main">ListFlow AI</string>
     <string name="package_name">com.flipkart.autolister</string>
     <string name="custom_url_scheme">com.flipkart.autolister</string>
 </resources>

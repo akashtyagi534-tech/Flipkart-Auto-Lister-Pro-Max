@@ -1,8 +1,7 @@
 {
   "appId": "com.flipkart.autolister",
-  "appName": "Flipkart Auto-Lister Pro Max",
+  "appName": "ListFlow AI",
   "webDir": "dist",
-  "bundledWebRuntime": false,
   "android": {
     "allowMixedContent": true,
     "captureInput": false,

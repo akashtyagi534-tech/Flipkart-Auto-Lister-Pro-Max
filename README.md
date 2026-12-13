@@ -47,29 +47,47 @@ pnpm run cap:sync      # copies dist/ into android/ and installs the native brid
 pnpm run cap:open      # open in Android Studio
 ```
 
-Enter the Railway URL at the top, tap **Connect**, then use **1-Tap Login & Sync Flipkart Session**. The native login window loads `seller.flipkart.com` with desktop UA; **Save & Sync Session to Server** exports cookies through `FlipkartBridge.getFlipkartCookies()` and POSTs them to the backend.
+Enter the Railway URL at the top and tap **Connect**. Save the **Brand & seller profile** once (brand, trademark, GST, HSN, country, stock, margin) and it collapses into a summary pill for every future listing. Add up to six photos, name the product, then tap **✨ Generate Smart Listings** — the backend detects category/colour/fabric, writes SEO copy, hosts the images and expands apparel into S–XXL variants.
 
-Keys (5 Gemini, OpenRouter, ImgBB, optional Fal.ai) and seller defaults live only in the device's `localStorage`. The app polls `GET /api/jobs/{job_id}` every 1.5 s — there are no simulated countdowns.
+The preview shows every ready row with its size chip. **🚀 Open Flipkart Bulk Listing** hands the catalogue to the overlay; **Run server auto-list** starts the Playwright job instead.
+
+The **⚙️** sheet holds the AI keys (5 Gemini, OpenRouter, ImgBB, optional Fal.ai) and a **🔐 Sync session** button. `Sync session` opens the native Flipkart login WebView with a desktop UA; **Save & Sync Session to Server** exports cookies through `FlipkartBridge.getFlipkartCookies()` and POSTs them to `/api/flipkart/sync-cookies`.
+
+Keys and the seller profile live only in the device's `localStorage`. Apparel grouping, price ladders and progress are real server state — the app polls `GET /api/jobs/{job_id}` every 1.5 s and has no simulated timers.
 
 ## API
 
 | Endpoint | Purpose |
 | --- | --- |
 | `GET /api/health` | Status, Playwright readiness, saved login session |
+| `POST /api/preview/generate` | Smart listing: hosts photos, AI/deterministic attributes, apparel S–XXL expansion, returns preview rows + `catalog_id` |
+| `GET /api/preview/{catalog_id}` | Stored catalogue, used by the Flipkart overlay handoff |
+| `GET /api/preview/latest` | Most recent catalogue, for overlay sessions that already saved the server URL |
 | `POST /api/flipkart/sync-cookies` | `{cookies: [...]}` or `"a=b; c=d"` → Playwright storage state + login verification |
 | `POST /api/jobs/bulk-list` | Starts background job, returns `job_id` |
 | `GET /api/jobs/{job_id}` | Progress, stage logs, studio previews, screenshot URL, filled `.xlsx` URL |
 | `GET /files/{name}` | Generated JPEGs, screenshots and workbooks |
 
-`bulk-list` also accepts `mode: "template_only"` with `blank_template_base64` when you already downloaded a blank template yourself, and `skip_upload: true` to produce a workbook without contacting Flipkart.
+`bulk-list` also accepts `mode: "template_only"` with `blank_template_base64` when you already downloaded a blank template yourself, `skip_upload: true` to produce a workbook without contacting Flipkart, and `catalog_rows` to use the smart-preview rows verbatim.
 
-## Optional manual upload fallback (safe)
+### Smart listings and public images
 
-The server-side Playwright upload is the primary path. If you prefer to attach the workbook yourself, the filled download keeps the original Flipkart template filename (e.g. `Flipkart_Listing_Template.xlsx`) so it is easy to recognise.
+`/api/preview/generate` returns `rows` (full Flipkart columns), `display_rows` (preview cards), `sizes`, `group_id`, `image_urls`, and `detected` attributes. Apparel keywords (shirt, kurti, saree, jeans, dress, top, …) expand into S/M/L/XL/XXL rows sharing one `Group ID`, so Flipkart groups them as one product.
 
-On a desktop browser only, you can install [`tools/flipkart-manual-attach.user.js`](tools/flipkart-manual-attach.user.js) in Tampermonkey/Violentmonkey and open `seller.flipkart.com`. It adds an **“📎 Attach filled .xlsx”** button beside Flipkart's own file input. You pick the workbook; the script places it into that input and then stops. It never patches `HTMLInputElement.prototype.click`, never auto-clicks Flipkart's Upload button and never runs retry timers — you press Upload yourself.
+Photos are uploaded to ImgBB when a key is present, then catbox.moe, then uguu.se. If every external host is unreachable, the backend falls back to its own public `/files/{name}.jpg` URL (`public_base_url`), so the catalogue never ends up with blank image columns.
 
-This helper is intentionally **not** part of the Capacitor app: the Flipkart login runs in a separate native WebView, so app JavaScript cannot script that page. That is exactly why the mapping and upload happen on the Railway backend.
+## Flipkart overlay (one smart bar)
+
+The **ListFlow AI** userscript lives at `tools/overlay/` and is bundled by `pnpm run build` to `dist/flipkart-overlay.user.js` (SheetJS included). Install it in Tampermonkey/Violentmonkey (desktop Chrome/Firefox, or Kiwi/Firefox on Android) and open `seller.flipkart.com`.
+
+1. **Blue** — “Tap Download template on Flipkart”. Nothing is intercepted yet.
+2. **Amber** — the download is captured in memory, the real header row and image columns are located, and values are written into the original workbook kept under its exact filename.
+3. **Emerald** — “`<Original_Filename>.xlsx` Ready!” The filled `File` is armed. Tapping Flipkart's Upload filled template attaches it via `DataTransfer` + `input`/`change` events, then disarms so it never double-fires.
+4. **Green** — “File attached! Tap Send to QC on Flipkart”.
+
+The fill engine (`tools/overlay/fill.js`) holds all mapping logic, so it is unit-tested in Node independently of the browser. It never creates sheets, never renames them, keeps hidden sheets hidden, and never overwrites instruction rows above the header.
+
+> The overlay is a convenience for desktop/manual runs. The Railway Playwright job is the primary path and also works from the phone. Flipkart's native login WebView is separate from the Capacitor WebView, so app JavaScript cannot inject the overlay into that page — hence the userscript.
 
 ## Verification
 
