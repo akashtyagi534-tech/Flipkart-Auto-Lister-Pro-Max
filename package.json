@@ -1,6 +1,6 @@
 {
   "name": "flipkart-auto-lister-pro-max",
-  "version": "2.0.1",
+  "version": "2.2.0",
   "private": true,
   "type": "module",
   "description": "Thermal-safe Capacitor client for the Railway Flipkart bulk-listing backend",

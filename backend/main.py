@@ -65,7 +65,7 @@ except Exception as _preview_exc:  # pragma: no cover - defensive bootstrap
     _IMPORT_ERRORS["catalog_preview"] = str(_preview_exc)
     log.warning("Preview module unavailable: %s", _preview_exc)
 
-app = FastAPI(title="ListFlow AI - Flipkart Auto Lister", version="2.0.1")
+app = FastAPI(title="ListFlow AI - Flipkart Auto Lister", version="2.2.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -129,6 +129,7 @@ class PreviewRequest(BaseModel):
     selling_price: float | None = None
     price_ladder_mode: str = "same"
     margin_percent: float | None = None
+    batch_count: int = Field(default=5, ge=5, le=500)
     images_base64: list[str] = Field(default_factory=list, max_length=6)
     gemini_keys: list[str] = Field(default_factory=list)
     openrouter_key: str | None = None
@@ -152,6 +153,7 @@ class BulkListRequest(BaseModel):
     imgbb_key: str | None = None
     seller_defaults: dict[str, Any] = Field(default_factory=dict)
     image_urls: list[str | None] = Field(default_factory=list)
+    public_base_url: str | None = None
     # "full" downloads the official template via Playwright; "template_only"
     # uses blank_template_base64 supplied by the user (manual fallback).
     mode: str = "full"
@@ -356,6 +358,19 @@ async def run_bulk_job(job_id: str, payload: dict[str, Any]) -> None:
         catalog_input = dict(payload)
         urls = [img.get("url") for img in studio]
         catalog_input["image_urls"] = payload.get("image_urls") or urls
+        if _preview is not None and payload.get("public_base_url"):
+            try:
+                saved_sources = _preview.register_variant_sources(
+                    job_id, [Path(img["path"]) for img in studio]
+                )
+                if saved_sources:
+                    catalog_input["variant_base_url"] = (
+                        f"{str(payload['public_base_url']).rstrip('/')}"
+                        f"/api/images/variant/{job_id}"
+                    )
+                    _log(job, f"Stage 4/5: {saved_sources} unique image sources registered")
+            except Exception as exc:  # noqa: BLE001 - masters still work
+                _log(job, f"Stage 4/5: per-listing image variants unavailable: {exc}")
         if payload.get("catalog_rows"):
             rows = [dict(row) for row in payload["catalog_rows"]]
             if not any(row.get("Main Image URL") for row in rows):
@@ -423,7 +438,7 @@ app.mount("/files", StaticFiles(directory=str(OUTPUT_DIR)), name="files")
 def root() -> dict[str, Any]:
     return {
         "service": "ListFlow AI - Flipkart Auto-Lister Pro Max",
-        "version": "2.0.1",
+        "version": "2.2.0",
         "docs": "/docs",
     }
 
@@ -432,7 +447,7 @@ def root() -> dict[str, Any]:
 def health() -> dict[str, Any]:
     return {
         "status": "ok",
-        "version": "2.0.1",
+        "version": "2.2.0",
         "playwright_ready": FlipkartBot is not None,
         "login_session_valid": _has_login_session(),
         "modules": {
@@ -512,6 +527,36 @@ def preview_get(catalog_id: str) -> JSONResponse:
     if result is None:
         raise HTTPException(status_code=404, detail="Unknown catalog_id")
     return JSONResponse(result)
+
+
+@app.get("/api/images/variant/{catalog_id}/{row}/{filename}")
+def variant_image(catalog_id: str, row: int, filename: str) -> FileResponse:
+    """Unique per-listing JPEG variation, rendered deterministically on demand.
+
+    Every row/slot combination gets its own frame fill, offset, palette and
+    lighting, so the four image columns of 500 listings never share a hash.
+    """
+    if _preview is None:
+        raise HTTPException(status_code=503, detail="Preview engine unavailable")
+    if not filename.endswith(".jpg"):
+        raise HTTPException(status_code=404, detail="Only .jpg variants exist")
+    try:
+        slot = int(filename[:-4])
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid variant slot") from exc
+    try:
+        path = _preview.render_variant(catalog_id, row, slot)
+    except FileNotFoundError as exc:
+        raise HTTPException(status_code=404, detail="Unknown variant source") from exc
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail="Invalid variant id") from exc
+    except Exception as exc:  # noqa: BLE001 - report honestly
+        raise HTTPException(status_code=500, detail=f"Variant render failed: {exc}") from exc
+    return FileResponse(
+        path,
+        media_type="image/jpeg",
+        headers={"Cache-Control": "public, max-age=31536000, immutable"},
+    )
 
 
 @app.post("/api/jobs/bulk-list")

@@ -36,6 +36,8 @@ import random
 import re
 from typing import Any, Iterable, Sequence
 
+import variation_engine as ve
+
 # ---------------------------------------------------------------------------
 # Optional third-party imports are deliberately *not* performed at module
 # import time. They are imported lazily and guarded inside the helpers below.
@@ -671,79 +673,51 @@ def _title_for_row(
     model: str,
     index: int,
 ) -> str:
-    """Build a distinct title combining brand, pack, hook, quantity and model.
-
-    A small, readable core is combined with pack/hook/quantity tokens and a
-    unique variant signature. ``_enforce_title_diversity`` later guarantees
-    that no two generated titles exceed 75% word overlap.
-    """
+    """Build a distinct title with pack/hook/quantity/model tokens."""
     base = _as_text(copy.get("short_title")) or _as_text(copy.get("title"))
-    # Shorten the AI base to keep titles readable and deterministic.
-    base_words = base.split()
-    core = " ".join(base_words[:5]).strip() or product_name
-    # Strip the brand from the core to avoid repeating it awkwardly; brand is
-    # always placed at the very start as Flipkart requires.
-    core = _scrub_text(core, [brand])
-    core = core.strip(" -|,.") or product_name
-    signature = f"{model}-{index + 1:04d}"
-    parts = [
-        brand,
-        core,
-        pack,
-        hook,
-        f"({net_label})",
-        signature,
-    ]
-    title = " | ".join(p for p in parts if p)
-    return re.sub(r"\s{2,}", " ", title).strip()
+    core = " ".join(base.split()[:5]).strip() or product_name
+    core = _scrub_text(core, [brand]).strip(" -|,.") or product_name
+    v = ve.variation(index)
+    v.update({"pack": pack, "hook": hook, "net": net_label, "model": model})
+    return ve.build_title(brand, core, "", v)
 
 
 def _title_overlap(first: str, second: str) -> float:
-    """Word-set Jaccard overlap used to keep titles below 75% similarity."""
-    left = set(first.lower().split())
-    right = set(second.lower().split())
-    union = left | right
-    return len(left & right) / len(union) if union else 0.0
+    return ve.title_overlap(first, second)
 
 
 def _enforce_title_diversity(rows: list[dict]) -> None:
-    """Guarantee pairwise title overlap stays under 75%, even at 500 rows.
+    """Guarantee pairwise title overlap stays below 70%, even at 500 rows."""
+    ve.enforce_title_diversity(rows, threshold=0.70)
 
-    When a title is too similar to an earlier one, a unique ``VariantN-<row>``
-    token is appended. Because the token contains the row number it is unique
-    across rows, so overlap strictly decreases and the loop always converges.
+
+def _image_urls(
+    row_index: int,
+    images: Sequence[str | None],
+    variant_base_url: str | None = None,
+) -> dict[str, str]:
+    """Map a row to its four image columns.
+
+    When the backend exposes per-listing variants, every row gets four unique
+    ``.jpg`` URLs. Otherwise the four studio masters are rotated safely.
     """
-    seen: list[set[str]] = []
-    for index, row in enumerate(rows):
-        title = row["Product Title"]
-        words = set(title.lower().split())
-        attempt = 0
-        while any(_title_overlap(title, " ".join(sorted(prev))) >= 0.74 for prev in seen):
-            attempt += 1
-            token = f"Variant{attempt}-{index + 1:04d}"
-            title = f"{title} {token}"
-            words.add(token.lower())
-            if attempt > 20:  # defensive bound; unreachable in practice
-                break
-        row["Product Title"] = title
-        seen.append(words)
-
-
-def _image_urls(row_index: int, images: Sequence[str | None]) -> dict[str, str]:
-    """Map row index to the four canonical image columns safely."""
     columns = (
         "Main Image URL",
         "Other Image URL 1",
         "Other Image URL 2",
         "Other Image URL 3",
     )
-    # rows 1..4 use their matching image; later rows cycle through the list.
+    if variant_base_url:
+        base = variant_base_url.rstrip("/")
+        return {
+            column: f"{base}/{row_index}/{slot}.jpg"
+            for slot, column in enumerate(columns)
+        }
     offset = row_index % 4
     result: dict[str, str] = {}
     for slot, column in enumerate(columns):
         img_index = (offset + slot) % 4
         result[column] = images[img_index] if img_index < len(images) else ""
-    # Guarantee the main image is populated when any image is available.
     if not result["Main Image URL"] and images:
         result["Main Image URL"] = images[0]
     return result
@@ -756,23 +730,8 @@ def _ladder_prices(
     pack: str,
     mode: str,
 ) -> tuple[float, float]:
-    """Compute MRP and selling price for a row with smart laddering."""
-    if mode == "ladder":
-        multiplier = PACK_MULTIPLIERS.get(pack, 1.0)
-        rng = random.Random(index * 7919 + int(base_mrp * 100) + 104729)
-        micro = rng.uniform(5.0, 25.0)
-        mrp = round(base_mrp * multiplier + micro, 2)
-        selling = round(base_selling * multiplier + micro, 2)
-    else:
-        mrp = round(base_mrp, 2)
-        selling = round(base_selling, 2)
-    if mrp <= 0:
-        mrp = 1.0
-    if selling <= 0:
-        selling = mrp
-    if selling > mrp:
-        selling = mrp
-    return mrp, selling
+    """MRP/selling price with pack scaling and deterministic ₹5-₹35 steps."""
+    return ve.prices(index, base_mrp, base_selling, pack, mode)
 
 
 # ---------------------------------------------------------------------------
@@ -856,31 +815,41 @@ async def generate_catalog_rows(input_data: dict) -> list[dict]:
     height = _to_float(defaults.get("height"), 10.0)
     weight = _to_float(defaults.get("weight"), 0.5)
 
-    prefix = _clean_token(product_name.split()[0] if product_name.split() else "PROD", "PROD")
     brand_token = _clean_token(brand, "BRAND")
+    category = ve.category_token(vertical, False)
+    variant_base_url = _as_text(input_data.get("variant_base_url")) or None
 
     rows: list[dict] = []
     for index in range(batch_count):
-        pack = PACK_TYPES[index % len(PACK_TYPES)]
-        hook = USE_CASE_HOOKS[index % len(USE_CASE_HOOKS)]
-        # Rotate net quantity labels with an offset so adjacent rows differ.
-        row_net = NET_QUANTITY_LABELS[(index // len(PACK_TYPES)) % len(NET_QUANTITY_LABELS)]
-        if not row_net:
-            row_net = net_label
-        model = MODEL_TOKENS[index % len(MODEL_TOKENS)]
+        v = ve.variation(index)
+        pack = v["pack"]
+        hook = v["hook"]
+        row_net = v["net"] or net_label
+        model = v["model"]
 
         mrp, selling = _ladder_prices(index, base_mrp, base_selling, pack, mode)
-        sku = f"{prefix}-{brand_token}-{PACK_SKU_TOKENS[pack]}-{index + 1:03d}"
-        title = _title_for_row(
-            copy, brand, product_name, pack, hook, row_net, model, index
+        sku = ve.build_sku(brand_token, category, v["pack_tag"], v["style_code"], index)
+        core = (
+            _as_text(copy.get("short_title"))
+            or _as_text(copy.get("title"))
+            or product_name
         )
-        quantity = PACK_COUNTS[pack]
+        core = " ".join(core.split()[:3]).strip(" -|,.")
+        core = re.sub(re.escape(brand), "", core, flags=re.IGNORECASE).strip(" -|,.")
+        title = ve.build_title(brand, core or product_name, "", v)
+        row_copy = ve.vary_copy(
+            index, v, "", features, description, keywords, product_name
+        )
+        row_features = [_scrub_text(f, forbidden) for f in row_copy["bullets"]]
+        row_description = _scrub_text(row_copy["description"], forbidden)
+        row_keywords = [_scrub_text(k, forbidden) for k in row_copy["keywords"]]
+        quantity = v["pack_count"]
 
         row: dict[str, Any] = {
             "Seller SKU ID": sku,
             "Listing Status": "Active",
             "Brand": brand,
-            "Model Name": f"{brand_token}-{model}-{index + 1:03d}",
+            "Model Name": model,
             "Product Title": title,
             "MRP": mrp,
             "Your Selling Price": selling,
@@ -904,24 +873,28 @@ async def generate_catalog_rows(input_data: dict) -> list[dict]:
             "Shelf Life": shelf_life,
             "Quantity": quantity,
             "Items Included": f"{quantity} x {product_name}",
-            "Key Features": ", ".join(features),
-            "Description": description,
-            "Search Keywords": ", ".join(keywords),
+            "Key Features": ", ".join(row_features),
+            "Description": row_description,
+            "Search Keywords": ", ".join(row_keywords),
             "Main Image URL": "",
             "Other Image URL 1": "",
             "Other Image URL 2": "",
             "Other Image URL 3": "",
         }
-        row.update(_image_urls(index, clean_images))
+        row.update(_image_urls(index, clean_images, variant_base_url))
         # Preserve the exact canonical column order for downstream consumers.
         ordered = {column: row[column] for column in COLUMNS}
         rows.append(ordered)
 
-    # Final defensive guarantees: unique SKUs and <75% title overlap.
+    # Final defensive guarantees: unique SKUs/models and <70% title overlap.
     skus = [r["Seller SKU ID"] for r in rows]
     if len(set(skus)) != len(skus):
         for index, row in enumerate(rows):
-            row["Seller SKU ID"] = f"{prefix}-{brand_token}-SKU-{index + 1:04d}"
+            row["Seller SKU ID"] = f"{row['Seller SKU ID']}-{index + 1:03d}"
+    models = [r["Model Name"] for r in rows]
+    if len(set(models)) != len(models):
+        for index, row in enumerate(rows):
+            row["Model Name"] = f"{row['Model Name']}-{index + 1:03d}"
     _enforce_title_diversity(rows)
 
     return rows

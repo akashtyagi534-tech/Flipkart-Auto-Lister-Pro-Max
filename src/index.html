@@ -118,6 +118,22 @@
           </div>
         </div>
         <div class="form-grid">
+          <div class="field field-wide">
+            <span>How many listings do you want to create?</span>
+            <div class="count-chips" id="count-chips" role="group" aria-label="Listing count">
+              <button class="count-chip is-active" type="button" data-count="5">5</button>
+              <button class="count-chip" type="button" data-count="10">10</button>
+              <button class="count-chip" type="button" data-count="25">25</button>
+              <button class="count-chip" type="button" data-count="50">50</button>
+              <button class="count-chip" type="button" data-count="100">100</button>
+              <button class="count-chip" type="button" data-count="200">200</button>
+              <button class="count-chip" type="button" data-count="500">500</button>
+            </div>
+            <div class="count-custom">
+              <label class="hint small" for="batch-count">Custom count (5–500)</label>
+              <input id="batch-count" type="number" min="5" max="500" step="1" inputmode="numeric" value="5" />
+            </div>
+          </div>
           <label class="field field-wide">
             <span>Product name</span>
             <input id="product-name" type="text" placeholder="e.g. Cotton Printed Kurti" />
@@ -135,12 +151,12 @@
             <input id="vertical" type="text" placeholder="Clothing / Home" />
           </label>
           <div class="field field-wide">
-            <span>Price mode for sizes</span>
+            <span>Price Ladder</span>
             <div class="segmented" id="price-mode" role="group" aria-label="Price mode">
               <button class="seg-btn is-active" type="button" data-mode="same">Same Price</button>
               <button class="seg-btn" type="button" data-mode="ladder">Smart Price Ladder</button>
             </div>
-            <p class="hint small">Ladder raises each larger size by ~3% of the selling price, never above MRP.</p>
+            <p class="hint small">Ladder adds deterministic ₹5–₹35 micro-steps for size and pack rows, never above MRP.</p>
           </div>
         </div>
         <div id="gen-skeleton" class="skeleton-list" hidden></div>
@@ -169,7 +185,7 @@
       </section>
 
       <footer class="footer">
-        <span>ListFlow AI · 1200×1200 studio · apparel sizes · public HTTPS images</span>
+        <span>ListFlow AI · 5–500 unique listings · 1200×1200 studio · public HTTPS images</span>
       </footer>
     </div>
   </main>

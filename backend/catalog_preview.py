@@ -15,23 +15,29 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import hashlib
 import io
 import json
 import logging
+import os
+import random
 import re
 import time
 import uuid
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
 
 import httpx
+
+import variation_engine as ve
 
 LOGGER = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
 OUTPUT_DIR = BASE_DIR / "data" / "outputs"
 CATALOG_DIR = BASE_DIR / "data" / "catalogs"
-for _d in (OUTPUT_DIR, CATALOG_DIR):
+VARIANT_DIR = BASE_DIR / "data" / "variants"
+for _d in (OUTPUT_DIR, CATALOG_DIR, VARIANT_DIR):
     _d.mkdir(parents=True, exist_ok=True)
 
 SIZE_CHART = ["S", "M", "L", "XL", "XXL"]
@@ -205,6 +211,166 @@ async def host_images(
 
 
 # --------------------------------------------------------------------------- #
+# Per-listing image variations
+# --------------------------------------------------------------------------- #
+_VARIANT_ID = re.compile(r"[0-9a-f]{8,32}")
+_IMAGE_COLUMNS = (
+    "Main Image URL",
+    "Other Image URL 1",
+    "Other Image URL 2",
+    "Other Image URL 3",
+)
+
+
+def _variant_directory(catalog_id: str) -> Path:
+    if not _VARIANT_ID.fullmatch(catalog_id or ""):
+        raise ValueError("invalid catalog id")
+    return VARIANT_DIR / catalog_id
+
+
+def _source_bytes(source: str | bytes | Path) -> bytes | None:
+    if isinstance(source, bytes):
+        return source
+    if isinstance(source, Path):
+        try:
+            return source.read_bytes()
+        except OSError:
+            return None
+    text = str(source or "").strip()
+    if not text:
+        return None
+    candidate = Path(text)
+    try:
+        if candidate.is_file():
+            return candidate.read_bytes()
+    except OSError:
+        pass
+    return _decode(text)
+
+
+def _normalise_source(data: bytes) -> bytes:
+    try:
+        from PIL import Image, ImageOps
+
+        image = Image.open(io.BytesIO(data))
+        image = ImageOps.exif_transpose(image).convert("RGB")
+        image.thumbnail((1200, 1200))
+        buffer = io.BytesIO()
+        image.save(buffer, "JPEG", quality=95, optimize=True)
+        return buffer.getvalue()
+    except Exception:  # pragma: no cover - Pillow always installed in prod
+        return data
+
+
+def register_variant_sources(
+    catalog_id: str,
+    sources: Sequence[str | bytes | Path],
+) -> int:
+    """Persist the source photos that per-listing variations are rendered from.
+
+    Returns the number of stored sources. The directory name is the catalog/job
+    id, so a variant URL is reproducible across restarts.
+    """
+    directory = _variant_directory(catalog_id)
+    directory.mkdir(parents=True, exist_ok=True)
+    saved = 0
+    for source in sources or []:
+        data = _source_bytes(source)
+        if not data:
+            continue
+        (directory / f"src_{saved:02d}.jpg").write_bytes(_normalise_source(data))
+        saved += 1
+    return saved
+
+
+def variant_url(public_base_url: str, catalog_id: str, row: int, slot: int) -> str:
+    base = str(public_base_url or "").rstrip("/")
+    return f"{base}/api/images/variant/{catalog_id}/{row}/{slot}.jpg"
+
+
+def _background(slot: int, size: int):
+    from PIL import Image
+
+    palettes = {
+        0: ((255, 255, 255), (246, 248, 251)),
+        1: ((247, 240, 230), (232, 216, 197)),
+        2: ((240, 244, 250), (217, 227, 240)),
+        3: ((238, 228, 214), (212, 193, 170)),
+    }
+    top, bottom = palettes.get(slot % 4, palettes[0])
+    column = Image.new("RGB", (1, size), top)
+    for y in range(size):
+        ratio = y / max(1, size - 1)
+        column.putpixel(
+            (0, y),
+            tuple(
+                int(top[channel] + (bottom[channel] - top[channel]) * ratio)
+                for channel in range(3)
+            ),
+        )
+    return column.resize((size, size))
+
+
+def render_variant(catalog_id: str, row: int, slot: int) -> Path:
+    """Render (and cache) one unique 1200x1200 JPEG for a listing row.
+
+    Variations differ in frame fill (78-88%), micro offset, background palette
+    and warm/cool lighting, so each row's four URLs produce distinct perceptual
+    hashes while staying QC-safe (product fully visible, clean background).
+    """
+    if not (0 <= int(row) < 100000) or not (0 <= int(slot) < 4):
+        raise ValueError("row/slot out of range")
+    directory = _variant_directory(catalog_id)
+    target = directory / f"v_{int(row):05d}_{int(slot)}.jpg"
+    if target.exists() and target.stat().st_size > 0:
+        return target
+
+    sources = sorted(directory.glob("src_*.jpg"))
+    if not sources:
+        raise FileNotFoundError("no source images registered for this catalog")
+
+    from PIL import Image, ImageDraw
+
+    size = 1200
+    seed = int(
+        hashlib.sha256(f"{catalog_id}:{row}:{slot}".encode()).hexdigest()[:16], 16
+    )
+    rng = random.Random(seed)
+
+    product = Image.open(sources[(int(row) + int(slot)) % len(sources)]).convert("RGB")
+    canvas = _background(int(slot), size)
+
+    fill = 0.78 + rng.random() * 0.10
+    product = product.copy()
+    product.thumbnail((int(size * fill), int(size * fill)), Image.LANCZOS)
+
+    offset_x = int((size - product.width) / 2 + rng.uniform(-0.02, 0.02) * size)
+    offset_y = int((size - product.height) / 2 + rng.uniform(-0.02, 0.02) * size)
+    offset_x = max(0, min(size - product.width, offset_x))
+    offset_y = max(0, min(size - product.height, offset_y))
+    canvas.paste(product, (offset_x, offset_y))
+
+    tint = (
+        (255, 236, 214) if slot in (1, 3) else (232, 240, 255)
+    )
+    overlay = Image.new("RGB", (size, size), tint)
+    canvas = Image.blend(canvas, overlay, rng.uniform(0.04, 0.10))
+
+    draw = ImageDraw.Draw(canvas, "RGBA")
+    marker_x = 36 + int(rng.random() * 40)
+    marker_y = size - 40 - int(rng.random() * 30)
+    draw.ellipse(
+        [marker_x, marker_y, marker_x + 10, marker_y + 10],
+        fill=(30, 64, 120, 26),
+    )
+
+    temporary = directory / f".{target.name}.{uuid.uuid4().hex[:6]}.tmp"
+    canvas.save(temporary, "JPEG", quality=92, optimize=True, subsampling=0)
+    os.replace(temporary, target)
+    return target
+
+
+# --------------------------------------------------------------------------- #
 # Detection + AI copy
 # --------------------------------------------------------------------------- #
 def _contains_word(haystack: str, needle: str) -> bool:
@@ -361,9 +527,11 @@ def _build_rows(
     copy: dict[str, Any],
     image_urls: list[str],
     catalog_id: str,
+    variant_base_url: str | None = None,
 ) -> tuple[list[dict[str, Any]], list[str], str]:
     product_name = _text(input_data.get("product_name"), "Premium Product")
     brand = _text(input_data.get("brand"), "Generic")
+    vertical = _text(input_data.get("vertical"))
     defaults = input_data.get("seller_defaults") if isinstance(input_data.get("seller_defaults"), dict) else {}
 
     mrp = round(_number(input_data.get("base_mrp"), 999.0), 2)
@@ -375,12 +543,13 @@ def _build_rows(
         margin = min(max(margin, 0.0), 90.0)
         selling = round(max(mrp * (1 - margin / 100.0), 1.0), 2)
     ladder = str(input_data.get("price_ladder_mode") or "same").lower() == "ladder"
-    ladder_step = max(10, int(round(selling * 0.03)))
+    batch_count = int(_number(input_data.get("batch_count"), 5))
+    batch_count = max(5, min(500, batch_count))
 
     sizes = SIZE_CHART if detected.get("apparel") else []
     group_id = f"GRP-{catalog_id[:10].upper()}"
-    prefix = _clean_token(product_name.split()[0] if product_name.split() else "PROD", "PROD")
     brand_token = _clean_token(brand, "BRAND")
+    category = ve.category_token(vertical, bool(sizes))
 
     hsn = _text(defaults.get("hsn"), "61091000" if detected.get("apparel") else "33049900")
     country = _text(defaults.get("country_of_origin"), "India")
@@ -396,38 +565,49 @@ def _build_rows(
     shelf = _text(defaults.get("shelf_life"), "24 months")
 
     banned = [brand, "Flipkart", "Amazon", "Meesho"]
-    bullets = [_scrub(str(b), banned) for b in (copy.get("bullets") or [])][:6]
-    description = _scrub(_text(copy.get("description")), banned)
-    keywords = [_scrub(str(k), banned) for k in (copy.get("keywords") or [])][:12]
-    base_title = _scrub(_text(copy.get("title"), f"{brand} {product_name}"), banned + [brand]).strip()
-    if not base_title:
-        base_title = product_name
+    base_bullets = [_scrub(str(b), banned) for b in (copy.get("bullets") or [])][:6]
+    base_description = _scrub(_text(copy.get("description")), banned)
+    base_keywords = [_scrub(str(k), banned) for k in (copy.get("keywords") or [])][:12]
+    base_title = _text(copy.get("title"), f"{brand} {product_name}")
+    core = re.sub(re.escape(brand), "", base_title, flags=re.IGNORECASE).strip()
+    core = " ".join(core.split()[:3]) or product_name
+    masters = [url for url in image_urls if url][:4]
 
     rows: list[dict[str, Any]] = []
-    variants = sizes or [""]
-    for index, size in enumerate(variants):
-        suffix = f"-{size}" if size else f"-{index + 1:02d}"
-        sku = f"{prefix}-{brand_token}{suffix}-{index + 1:03d}"
-        core = f"{brand} {base_title}".strip()
-        if size:
-            core = f"{core} {size} Size"
-        decor = f" | {detected['color']} {detected['fabric']}"
-        budget = 120 - len(decor)
-        if len(core) > budget:
-            core = core[: max(budget, 20)].rstrip(" ,-|")
-        title = f"{core}{decor}"
-        micro = 0.0
-        if ladder and len(variants) > 1:
-            micro = min(mrp - selling, index * ladder_step)
-        row_selling = round(selling + micro, 2)
-        row_mrp = mrp
+    for index in range(batch_count):
+        v = ve.variation(index)
+        size = sizes[index % len(sizes)] if sizes else ""
+        row_mrp, row_selling = ve.prices(
+            index, mrp, selling, v["pack"], "ladder" if ladder else "same",
+            apparel=bool(sizes),
+        )
+        sku = ve.build_sku(brand_token, category, v["pack_tag"], v["style_code"], index)
+        model = v["model"]
+        title = ve.build_title(brand, core, size, v)
+        row_copy = ve.vary_copy(
+            index, v, size, base_bullets, base_description, base_keywords, product_name
+        )
+        row_bullets = [_scrub(str(b), banned) for b in row_copy["bullets"]]
+        row_description = _scrub(row_copy["description"], banned)
+        row_keywords = [_scrub(str(k), banned) for k in row_copy["keywords"]]
 
-        images = [u for u in image_urls if u][:4]
+        if variant_base_url:
+            images = [
+                f"{variant_base_url.rstrip('/')}/{index}/{slot}.jpg"
+                for slot in range(4)
+            ]
+        elif masters:
+            offset = index % len(masters)
+            rotated = masters[offset:] + masters[:offset]
+            images = (rotated + rotated)[:4]
+        else:
+            images = []
+
         row = {
             "Seller SKU ID": sku,
             "Listing Status": "Active",
             "Brand": brand,
-            "Model Name": f"{brand_token}-{detected['color'][:8].upper()}-{index + 1:03d}",
+            "Model Name": model,
             "Product Title": title,
             "MRP": row_mrp,
             "Your Selling Price": row_selling,
@@ -449,11 +629,11 @@ def _build_rows(
             "Manufacturer Details": manufacturer,
             "Packer Details": packer,
             "Shelf Life": shelf,
-            "Quantity": 1,
-            "Items Included": f"1 x {product_name}",
-            "Key Features": ", ".join(bullets),
-            "Description": description,
-            "Search Keywords": ", ".join(keywords),
+            "Quantity": v["pack_count"],
+            "Items Included": f"{v['pack_count']} x {product_name}",
+            "Key Features": ", ".join(row_bullets),
+            "Description": row_description,
+            "Search Keywords": ", ".join(row_keywords),
             "Main Image URL": images[0] if images else "",
             "Other Image URL 1": images[1] if len(images) > 1 else "",
             "Other Image URL 2": images[2] if len(images) > 2 else "",
@@ -476,6 +656,16 @@ def _build_rows(
         ordered.update({k: v for k, v in row.items() if k not in ordered})
         rows.append(ordered)
 
+    # Final guarantees: unique SKUs/models and <70% pairwise title similarity.
+    skus = [row["Seller SKU ID"] for row in rows]
+    if len(set(skus)) != len(skus):
+        for index, row in enumerate(rows):
+            row["Seller SKU ID"] = f"{row['Seller SKU ID']}-{index + 1:03d}"
+    models = [row["Model Name"] for row in rows]
+    if len(set(models)) != len(models):
+        for index, row in enumerate(rows):
+            row["Model Name"] = f"{row['Model Name']}-{index + 1:03d}"
+    ve.enforce_title_diversity(rows, threshold=0.70)
     return rows, sizes, group_id
 
 
@@ -523,11 +713,25 @@ async def build_preview(input_data: dict[str, Any]) -> dict[str, Any]:
     vertical = _text(input_data.get("vertical"))
 
     detected = _detect(product_name, vertical)
+    public_base = _text(input_data.get("public_base_url"))
     image_urls = await host_images(
         input_data.get("images_base64") or [],
         _text(input_data.get("imgbb_key")) or None,
-        _text(input_data.get("public_base_url")) or None,
+        public_base or None,
     )
+
+    variant_base_url: str | None = None
+    if public_base and (input_data.get("images_base64") or []):
+        try:
+            saved = register_variant_sources(
+                catalog_id, list(input_data.get("images_base64") or [])
+            )
+            if saved:
+                variant_base_url = (
+                    f"{public_base.rstrip('/')}/api/images/variant/{catalog_id}"
+                )
+        except Exception as exc:  # noqa: BLE001 - masters still work
+            LOGGER.warning("Variant source registration failed: %s", exc)
 
     ai = await _ai_metadata(input_data, detected)
     if ai:
@@ -551,17 +755,21 @@ async def build_preview(input_data: dict[str, Any]) -> dict[str, Any]:
     if not (copy["title"] and copy["bullets"] and copy["description"]):
         copy = _fallback_copy(product_name, brand, detected, banned)
 
-    rows, sizes, group_id = _build_rows(input_data, detected, copy, image_urls, catalog_id)
+    rows, sizes, group_id = _build_rows(
+        input_data, detected, copy, image_urls, catalog_id, variant_base_url
+    )
 
     display = [
         {
             "sku": row["Seller SKU ID"],
+            "model": row.get("Model Name") or "",
             "title": row["Product Title"],
             "size": row.get("Size") or "—",
             "mrp": row["MRP"],
             "price": row["Your Selling Price"],
             "stock": row["Stock"],
-            "image": row["Main Image URL"],
+            "image": image_urls[0] if image_urls else row["Main Image URL"],
+            "images": [row[column] for column in _IMAGE_COLUMNS if row.get(column)],
         }
         for row in rows
     ]
@@ -582,10 +790,12 @@ async def build_preview(input_data: dict[str, Any]) -> dict[str, Any]:
         "price_ladder_mode": "ladder" if str(input_data.get("price_ladder_mode") or "same").lower() == "ladder" else "same",
         "sizes": sizes,
         "group_id": group_id,
+        "batch_count": len(rows),
         "image_urls": image_urls,
+        "variant_base_url": variant_base_url,
         "rows": rows,
         "display_rows": display,
-        "hosting_warning": None if image_urls else "Photos could not be hosted on a public URL. Add an ImgBB key.",
+        "hosting_warning": None if (image_urls or variant_base_url) else "Photos could not be hosted on a public URL. Add an ImgBB key.",
     }
     _save_catalog(catalog_id, payload)
     LOGGER.info("Preview %s built: %d rows, apparel=%s", catalog_id, len(rows), detected.get("apparel"))

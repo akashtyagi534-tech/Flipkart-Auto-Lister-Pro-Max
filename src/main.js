@@ -1,5 +1,5 @@
 /**
- * ListFlow AI - mobile client (v2.0.1).
+ * ListFlow AI - mobile client (v2.2.0).
  *
  * Zero-config flow: the app ships with the live Railway URL, auto-connects on
  * launch and only exposes the URL inside Settings. If the server is asleep or
@@ -26,6 +26,7 @@ const state = {
   poll: null,
   online: false,
   priceMode: 'same',
+  batchCount: 5,
 };
 
 /* ------------------------------------------------------------------ utils */
@@ -107,7 +108,7 @@ async function connect(options = {}) {
     const health = await api('/api/health', { timeout });
     setConnection(
       true,
-      `Playwright ${health.playwright_ready ? 'ready' : 'off'} · v${health.version || '2.0.1'}`,
+      `Playwright ${health.playwright_ready ? 'ready' : 'off'} · v${health.version || '2.2.0'}`,
     );
     state.prefs.serverUrl = baseUrl();
     savePrefs();
@@ -270,6 +271,38 @@ const dropzone = $('dropzone');
 dropzone.addEventListener('drop', (event) => addPhotos(event.dataTransfer?.files));
 
 /* ------------------------------------------------------------- price mode */
+function clampCount(value) {
+  const parsed = Math.round(Number(value));
+  if (!Number.isFinite(parsed)) return 5;
+  return Math.max(5, Math.min(500, parsed));
+}
+
+function setBatchCount(value, persist = true) {
+  const count = clampCount(value);
+  state.batchCount = count;
+  $('batch-count').value = String(count);
+  document.querySelectorAll('#count-chips .count-chip').forEach((button) => {
+    button.classList.toggle('is-active', Number(button.dataset.count) === count);
+  });
+  if (persist) {
+    state.prefs.batchCount = count;
+    savePrefs();
+  }
+}
+
+$('count-chips').addEventListener('click', (event) => {
+  const button = event.target.closest('.count-chip');
+  if (button) setBatchCount(button.dataset.count);
+});
+
+$('batch-count').addEventListener('change', () => {
+  const raw = Math.round(Number($('batch-count').value));
+  setBatchCount(raw);
+  if (!Number.isFinite(raw) || raw !== state.batchCount) {
+    toast(`Count set to ${state.batchCount} (allowed 5–500)`, 'bad');
+  }
+});
+
 function setPriceMode(mode, persist = true) {
   state.priceMode = mode === 'ladder' ? 'ladder' : 'same';
   document.querySelectorAll('#price-mode .seg-btn').forEach((button) => {
@@ -324,6 +357,7 @@ function previewPayload() {
     base_mrp: mrp,
     selling_price: selling,
     price_ladder_mode: state.priceMode,
+    batch_count: state.batchCount,
     images_base64: state.photos,
     gemini_keys: keys.gemini,
     openrouter_key: keys.openrouter || null,
@@ -404,12 +438,13 @@ $('btn-generate').addEventListener('click', async () => {
   $('btn-generate').disabled = true;
   setSkeleton(true);
   $('preview-card').hidden = true;
-  $('gen-status').textContent = 'Hosting photos and generating smart listings…';
+  $('gen-status').textContent =
+    `Creating ${state.batchCount} unique listings & unique .jpg photo links…`;
 
   let result = null;
   try {
     result = await generatePreviewOnline(payload);
-    setConnection(true, `Playwright ready · v${result.version || '2.0.1'}`);
+    setConnection(true, `Playwright ready · v${result.version || '2.2.0'}`);
   } catch (error) {
     // Local fallback keeps the app useful while Railway cold-starts or is down.
     setConnection(false, 'Cloud asleep — local generator ready');
@@ -431,21 +466,30 @@ function renderPreview(result) {
   $('preview-meta').textContent =
     `${detected.category || 'Catalogue'} · ${detected.color || '—'} · ${detected.fabric || '—'}` +
     (result.apparel ? ` · Group ${result.group_id}` : '') +
-    ` · ${mode}${result.local ? ' · Offline' : ''}`;
+    ` · ${mode} · ${result.rows.length} unique${result.local ? ' · Offline' : ''}`;
 
   $('size-chips').innerHTML = (result.sizes || [])
     .map((size) => `<span class="size-chip">${escapeHtml(size)}</span>`)
     .join('');
 
-  $('preview-rows').innerHTML = (result.display_rows || []).map((row) => `
+  $('preview-rows').innerHTML = (result.display_rows || []).map((row) => {
+    const images = Array.isArray(row.images) ? row.images.filter(Boolean) : [];
+    const imageLinks = images.length
+      ? images.map((url, index) => `
+          <a class="pr-img-link" href="${escapeHtml(url)}" target="_blank" rel="noopener"
+             title="${escapeHtml(url)}">${index === 0 ? 'MAIN' : index} .jpg</a>`).join('')
+      : '<span class="pr-img-missing">Images upload when cloud reconnects</span>';
+    return `
     <li class="preview-row">
       <img src="${escapeHtml(row.image || '')}" alt="" onerror="this.style.visibility='hidden'" />
       <div class="pr-body">
         <p class="pr-title">${escapeHtml(row.title)}</p>
-        <p class="pr-meta">${escapeHtml(row.sku)}${row.size && row.size !== '—' ? ` · Size ${escapeHtml(row.size)}` : ''} · Stock ${escapeHtml(row.stock)}</p>
+        <p class="pr-meta">${escapeHtml(row.sku)}${row.model ? ` · ${escapeHtml(row.model)}` : ''}${row.size && row.size !== '—' ? ` · Size ${escapeHtml(row.size)}` : ''} · Stock ${escapeHtml(row.stock)}</p>
+        <p class="pr-price-line">MRP ₹${escapeHtml(row.mrp)} → <strong>₹${escapeHtml(row.price)}</strong></p>
+        <p class="pr-images">${imageLinks}</p>
       </div>
-      <span class="pr-price">₹${escapeHtml(row.price)}</span>
-    </li>`).join('');
+    </li>`;
+  }).join('');
 
   $('preview-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
@@ -534,6 +578,7 @@ $('btn-server-list').addEventListener('click', async () => {
     batch_count: Math.max(5, preview.rows.length),
     image_base64: state.photos[0] || null,
     image_urls: preview.image_urls,
+    public_base_url: baseUrl(),
     gemini_keys: keys.gemini,
     openrouter_key: keys.openrouter || null,
     fal_key: keys.fal || null,
@@ -688,6 +733,7 @@ function boot() {
   if (prefs.sellingPrice) $('selling-price').value = prefs.sellingPrice;
   if (prefs.vertical) $('vertical').value = prefs.vertical;
   setPriceMode(prefs.priceMode === 'ladder' ? 'ladder' : 'same', false);
+  setBatchCount(prefs.batchCount ?? 5, false);
 
   fillProfileForm(prefs.profile);
   renderProfile();

@@ -77,7 +77,7 @@ assert.equal(matrix[3][0], rows[0]['Seller SKU ID'], 'sample row replaced');
 assert.equal(matrix[7][0], rows[4]['Seller SKU ID']);
 assert.equal(matrix[7][8], 'XXL');
 assert.equal(matrix[7][9], 'GRP-ABC123');
-assert.equal(matrix[3][5], 'https://cdn.example.com/main.jpg');
+assert.equal(matrix[3][5], 'https://cdn.example.com/row-0-main.jpg', 'per-row image wins');
 assert.equal(matrix[3][6], 'https://cdn.example.com/two.jpg');
 assert.equal(matrix[3][7], 'https://cdn.example.com/three.jpg');
 assert.equal(typeof matrix[3][3], 'number', 'MRP stays numeric');
@@ -92,5 +92,26 @@ const simpleResult = fillWorkbook(
   { rows: [rows[0]], image_urls: [] },
 );
 assert.equal(simpleResult.written[0], 1);
+
+// Per-listing image URLs are preserved for every row, even when a
+// catalogue-level master list is also supplied.
+const perRow = rows.map((row, index) => ({
+  ...row,
+  'Main Image URL': `https://cdn.example.com/${index}-main.jpg`,
+  'Other Image URL 1': `https://cdn.example.com/${index}-one.jpg`,
+  'Other Image URL 2': `https://cdn.example.com/${index}-two.jpg`,
+  'Other Image URL 3': `https://cdn.example.com/${index}-three.jpg`,
+}));
+const perRowResult = fillWorkbook(buildTemplate(), 'per-row.xlsx', {
+  rows: perRow,
+  image_urls: ['https://cdn.example.com/master.jpg'],
+});
+const perRowBook = XLSX.read(await perRowResult.file.arrayBuffer(), { type: 'array' });
+const perRowMatrix = XLSX.utils.sheet_to_json(perRowBook.Sheets.Listings, {
+  header: 1, defval: '', blankrows: true,
+});
+assert.equal(perRowMatrix[3][5], 'https://cdn.example.com/0-main.jpg');
+assert.equal(perRowMatrix[7][5], 'https://cdn.example.com/4-main.jpg');
+assert.equal(perRowMatrix[7][6], 'https://cdn.example.com/4-one.jpg');
 
 console.log('FILL_OK', result.written.length, 'rows ·', result.file.name, '· sheet', result.sheetName);

@@ -182,7 +182,8 @@ export function fillWorkbook(arrayBuffer, originalName, catalog) {
     for (const [colIndex, key] of mapping.entries()) {
       let value;
       if (isImageKey(key)) {
-        value = imageUrls[imageCursor] || item[key] || '';
+        // Per-listing unique image URLs win over the catalogue-level masters.
+        value = item[key] || imageUrls[imageCursor] || '';
         imageCursor += 1;
       } else {
         value = item[key];
