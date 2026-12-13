@@ -139,16 +139,20 @@
             <input id="product-name" type="text" placeholder="e.g. Cotton Printed Kurti" />
           </label>
           <label class="field">
+            <span>Brand name <em>(auto-filled in Flipkart)</em></span>
+            <input id="listing-brand" type="text" value="TAN" autocomplete="off" placeholder="TAN / Generic" />
+          </label>
+          <label class="field">
+            <span>Category hint <em>(optional)</em></span>
+            <input id="vertical" type="text" placeholder="Clothing / Home" />
+          </label>
+          <label class="field">
             <span>MRP (₹)</span>
             <input id="mrp" type="number" min="1" step="1" value="1499" />
           </label>
           <label class="field">
             <span>Selling Price (₹)</span>
             <input id="selling-price" type="number" min="1" step="1" value="399" />
-          </label>
-          <label class="field field-wide">
-            <span>Category hint <em>(optional)</em></span>
-            <input id="vertical" type="text" placeholder="Clothing / Home" />
           </label>
           <div class="field field-wide">
             <span>Price Ladder</span>

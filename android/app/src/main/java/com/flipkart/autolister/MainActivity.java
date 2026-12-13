@@ -13,6 +13,7 @@ import android.content.pm.PackageManager;
 import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.graphics.drawable.GradientDrawable;
 import android.media.MediaScannerConnection;
 import android.net.Uri;
 import android.os.Build;
@@ -71,8 +72,11 @@ public class MainActivity extends BridgeActivity {
 
     private static final String SELLER_URL = "https://seller.flipkart.com";
     private static final String DESKTOP_UA =
-            "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
-                    + "Chrome/120.0.0.0 Safari/537.36";
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+                    + "(KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    private static final String MOBILE_UA =
+            "Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 "
+                    + "(KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
     private static final String CHANNEL_ID = "listflow_downloads";
     private static final int REQ_TEMPLATE = 4242;
     private static final int REQ_FILE_CHOOSER = 4343;
@@ -85,10 +89,12 @@ public class MainActivity extends BridgeActivity {
     private Dialog browserDialog;
     private WebView browserWebView;
     private TextView browserStatus;
+    private TextView modeToggle;
     private ProgressBar browserProgress;
     private ValueCallback<Uri[]> fileChooserCallback;
     private volatile boolean browserLoading = false;
     private volatile boolean pendingBrandFill = false;
+    private boolean desktopMode = true;
     private String activeBrand = "Generic";
     private final ExecutorService io = Executors.newFixedThreadPool(3);
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
@@ -247,6 +253,20 @@ public class MainActivity extends BridgeActivity {
         title.setTypeface(Typeface.DEFAULT_BOLD);
         topBar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        modeToggle = new TextView(this);
+        modeToggle.setText(desktopMode ? "🖥️ Desktop" : "📱 Mobile");
+        modeToggle.setTextColor(Color.WHITE);
+        modeToggle.setTextSize(12f);
+        modeToggle.setPadding(dp(10), dp(5), dp(10), dp(5));
+        GradientDrawable pill = new GradientDrawable();
+        pill.setColor(Color.parseColor("#1e293b"));
+        pill.setCornerRadius(dp(20));
+        modeToggle.setBackground(pill);
+        LinearLayout.LayoutParams toggleParams = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        toggleParams.setMargins(0, 0, dp(10), 0);
+        topBar.addView(modeToggle, toggleParams);
+
         TextView close = new TextView(this);
         close.setText("✕");
         close.setTextColor(Color.WHITE);
@@ -264,18 +284,22 @@ public class MainActivity extends BridgeActivity {
                 ViewGroup.LayoutParams.MATCH_PARENT, dp(3)));
 
         WebView web = new WebView(this);
+        modeToggle.setOnClickListener(view -> {
+            desktopMode = !desktopMode;
+            applyBrowserMode(web);
+            injectViewport(web);
+            web.reload();
+        });
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
         settings.setDatabaseEnabled(true);
-        settings.setLoadWithOverviewMode(true);
-        settings.setUseWideViewPort(true);
-        settings.setUserAgentString(DESKTOP_UA);
         settings.setSupportMultipleWindows(false);
         settings.setJavaScriptCanOpenWindowsAutomatically(true);
         settings.setAllowFileAccess(false);
         settings.setAllowContentAccess(true);
         settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
+        applyBrowserMode(web);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
         }
@@ -301,6 +325,7 @@ public class MainActivity extends BridgeActivity {
             public void onPageFinished(WebView view, String url) {
                 browserLoading = false;
                 if (browserProgress != null) browserProgress.setVisibility(View.GONE);
+                injectViewport(view);
                 view.evaluateJavascript(DOWNLOAD_HOOK_SCRIPT, null);
                 if (pendingBrandFill) runBrandFill();
             }
@@ -338,6 +363,7 @@ public class MainActivity extends BridgeActivity {
         });
 
         web.addJavascriptInterface(new DownloadBridge(), "ListFlowDownload");
+        web.addJavascriptInterface(new StatusBridge(), "ListFlowStatus");
         web.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) ->
                 handleDownload(url, userAgent, contentDisposition, mimeType));
 
@@ -400,6 +426,7 @@ public class MainActivity extends BridgeActivity {
             browserDialog = null;
             browserStatus = null;
             browserProgress = null;
+            modeToggle = null;
         });
         browserDialog.show();
         web.loadUrl(SELLER_URL);
@@ -469,6 +496,48 @@ public class MainActivity extends BridgeActivity {
             } catch (Exception error) {
                 updateStatus("Capture failed: " + error.getMessage());
             }
+        }
+    }
+
+    public class StatusBridge {
+        @JavascriptInterface
+        public void report(String message) {
+            updateStatus(message);
+        }
+    }
+
+    /* ------------------------------------------------------------ browser mode */
+
+    private void applyBrowserMode(WebView web) {
+        WebSettings settings = web.getSettings();
+        settings.setUserAgentString(desktopMode ? DESKTOP_UA : MOBILE_UA);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setSupportZoom(true);
+        settings.setBuiltInZoomControls(true);
+        settings.setDisplayZoomControls(false);
+        settings.setTextZoom(100);
+        settings.setLayoutAlgorithm(WebSettings.LayoutAlgorithm.NORMAL);
+        try {
+            web.setInitialScale(desktopMode ? 35 : 0);
+        } catch (Exception ignored) {
+        }
+        if (modeToggle != null) {
+            modeToggle.setText(desktopMode ? "🖥️ Desktop" : "📱 Mobile");
+        }
+    }
+
+    private void injectViewport(WebView web) {
+        String content = desktopMode
+                ? "width=1280, initial-scale=0.35"
+                : "width=device-width, initial-scale=1";
+        String script = "(function(){var c=" + JSONObject.quote(content) + ";"
+                + "var m=document.querySelector('meta[name=viewport]');"
+                + "if(!m){m=document.createElement('meta');m.setAttribute('name','viewport');"
+                + "document.head.appendChild(m);}m.setAttribute('content',c);})();";
+        try {
+            web.evaluateJavascript(script, null);
+        } catch (Exception ignored) {
         }
     }
 
@@ -713,27 +782,41 @@ public class MainActivity extends BridgeActivity {
         final WebView web = browserWebView;
         if (web == null) return;
         pendingBrandFill = false;
-        String brand = activeBrand == null ? "Generic" : activeBrand;
+        String brand = activeBrand == null ? "Generic" : activeBrand.trim();
+        if (brand.isEmpty()) brand = "Generic";
         String script = "(function(){var brand=" + JSONObject.quote(brand) + ";"
-                + "var visible=function(el){return el&&el.offsetParent!==null;};"
-                + "var setValue=function(el,v){var proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;"
-                + "var setter=Object.getOwnPropertyDescriptor(proto,'value').set;setter.call(el,v);"
-                + "el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};"
-                + "var inputs=Array.prototype.slice.call(document.querySelectorAll('input,textarea')).filter(visible);"
-                + "var brandInput=inputs.find(function(el){return /brand/i.test([el.id,el.name,el.placeholder,el.getAttribute('aria-label')||''].join(' '));});"
-                + "var filled=false;if(brandInput){setValue(brandInput,brand);filled=true;}"
-                + "var clickText=function(re){var all=Array.prototype.slice.call(document.querySelectorAll('button,a,[role=button]'));"
-                + "var target=all.find(function(el){return visible(el)&&re.test((el.innerText||'').trim());});"
-                + "if(target){target.click();return true;}return false;};"
-                + "var clicked=clickText(/check brand/i)||clickText(/^(continue|next|save)/i);"
-                + "return (filled?'brand-filled':'brand-input-missing')+(clicked?'-clicked':'-no-button');})()";
+                + "var report=function(m){try{if(window.ListFlowStatus)ListFlowStatus.report(m);}catch(e){}};"
+                + "var visible=function(el){return el&&el.offsetParent!==null&&!el.disabled;};"
+                + "var inputs=Array.prototype.slice.call(document.querySelectorAll('input')).filter(visible);"
+                + "var score=function(el){var attrs=[el.id,el.name,el.placeholder,el.getAttribute('aria-label')||'',el.className||''].join(' ');"
+                + "var s=0;if(/brand/i.test(attrs))s+=6;"
+                + "var parent=el.closest('div,section,form,label');if(parent&&/brand/i.test(parent.innerText||''))s+=3;"
+                + "if((el.type||'text')==='text')s+=1;return s;};"
+                + "var ranked=inputs.map(function(el){return {el:el,score:score(el)};}).sort(function(a,b){return b.score-a.score;});"
+                + "var target=ranked.length&&ranked[0].score>0?ranked[0].el:null;"
+                + "if(!target){report('Brand input not found on this page');return 'brand-input-missing';}"
+                + "target.focus();"
+                + "var setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;"
+                + "setter.call(target,brand);"
+                + "try{target.setSelectionRange(target.value.length,target.value.length);}catch(e){}"
+                + "target.dispatchEvent(new Event('input',{bubbles:true}));"
+                + "target.dispatchEvent(new Event('change',{bubbles:true}));"
+                + "report('Brand '+brand+' filled');"
+                + "var buttons=function(){return Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(visible);};"
+                + "var check=buttons().find(function(b){return /check\\s*brand/i.test((b.innerText||'').trim());});"
+                + "if(check){check.click();report('Check Brand clicked');}"
+                + "var tries=0;var timer=setInterval(function(){tries+=1;"
+                + "var cont=buttons().find(function(b){var t=(b.innerText||'').trim();"
+                + "return /^continue/i.test(t)&&!b.disabled&&b.getAttribute('aria-disabled')!=='true';});"
+                + "if(cont){clearInterval(timer);cont.click();report('Continue clicked');}"
+                + "else if(tries>=12){clearInterval(timer);report('Brand ready - tap Continue if needed');}},500);"
+                + "return 'brand-filled';})()";
         web.evaluateJavascript(script, value -> {
             String result = value == null ? "" : value;
-            if (result.contains("brand-filled")) {
-                updateStatus("Brand filled" + (result.contains("clicked")
-                        ? " and Continue clicked" : " (tap Continue if needed)"));
-            } else {
+            if (result.contains("brand-input-missing")) {
                 updateStatus("Brand field not found on this page");
+            } else if (result.contains("brand-filled")) {
+                updateStatus("Brand " + brand + " filled");
             }
         });
     }

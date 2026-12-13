@@ -1,5 +1,5 @@
 /**
- * ListFlow AI - mobile client (v2.3.0).
+ * ListFlow AI - mobile client (v2.3.1).
  *
  * Zero-config flow: the app ships with the live Railway URL, auto-connects on
  * launch and only exposes the URL inside Settings. If the server is asleep or
@@ -178,6 +178,8 @@ $('btn-save-profile').addEventListener('click', () => {
     return;
   }
   state.prefs.profile = profile;
+  state.prefs.listingBrand = profile.brand;
+  $('listing-brand').value = profile.brand;
   savePrefs();
   renderProfile();
   toast('Brand profile saved once — reused for every listing', 'ok');
@@ -195,6 +197,11 @@ function profileOrDefault() {
     brand: '', trademark: 'Registered', gst: 18, hsn: '33049900',
     country: 'India', stock: 100,
   };
+}
+
+function activeBrand() {
+  const typed = ($('listing-brand')?.value || '').trim();
+  return typed || state.prefs.profile?.brand || 'TAN';
 }
 
 /* ------------------------------------------------------------------- photos */
@@ -355,9 +362,10 @@ function previewPayload() {
   const profile = profileOrDefault();
   const keys = keyValues();
   const { mrp, selling } = readPrices();
+  const brand = activeBrand();
   return {
     product_name: $('product-name').value.trim(),
-    brand: profile.brand || '',
+    brand,
     vertical: $('vertical').value.trim(),
     base_mrp: mrp,
     selling_price: selling,
@@ -370,7 +378,7 @@ function previewPayload() {
     public_base_url: baseUrl(),
     display_image: state.photos[0] || '',
     seller_defaults: {
-      brand: profile.brand || '',
+      brand,
       hsn: profile.hsn,
       gst_percent: profile.gst,
       tax_code: `GST_${Math.round(profile.gst)}`,
@@ -390,13 +398,6 @@ function validateGeneration() {
   }
   if (state.photos.length === 0) {
     toast('Add at least one product photo', 'bad');
-    return false;
-  }
-  const profile = profileOrDefault();
-  if (!profile.brand) {
-    toast('Save your brand profile first — it is reused for every listing', 'bad');
-    $('profile-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    $('p-brand').focus();
     return false;
   }
   try {
@@ -531,7 +532,7 @@ $('btn-open-flipkart').addEventListener('click', () => {
     try {
       bridge.openFlipkartSeller(JSON.stringify({
         catalog_id: activeCatalog.catalog_id,
-        brand: activeCatalog.brand || profileOrDefault().brand || 'Generic',
+        brand: activeBrand(),
         row_count: activeCatalog.rows.length,
       }));
       return;
@@ -637,12 +638,7 @@ window.addEventListener('listflow-template-captured', (event) => {
 $('btn-server-list').addEventListener('click', async () => {
   if (!state.preview) return;
   const profile = profileOrDefault();
-  if (!profile.brand) {
-    toast('Save your brand profile first — it is reused for every listing', 'bad');
-    $('profile-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    $('p-brand').focus();
-    return;
-  }
+  const brand = activeBrand();
   if (!state.online && !(await connect())) {
     toast('Server auto-list needs the cloud. Offline preview still works.', 'bad');
     return;
@@ -665,7 +661,7 @@ $('btn-server-list').addEventListener('click', async () => {
   const first = preview.rows[0] || {};
   const payload = {
     product_name: $('product-name').value.trim() || preview.product_name,
-    brand: profile.brand || preview.brand || '',
+    brand,
     vertical: $('vertical').value.trim() || preview.detected?.category || '',
     base_mrp: Number(first.MRP) || Number($('mrp').value) || 1,
     base_selling_price: Number(first['Your Selling Price']) || Number($('selling-price').value) || 1,
@@ -679,7 +675,7 @@ $('btn-server-list').addEventListener('click', async () => {
     fal_key: keys.fal || null,
     imgbb_key: keys.imgbb || null,
     seller_defaults: {
-      brand: profile.brand || '',
+      brand,
       hsn: profile.hsn,
       gst_percent: profile.gst,
       tax_code: `GST_${Math.round(profile.gst)}`,
@@ -814,11 +810,20 @@ function boot() {
   if (prefs.mrp) $('mrp').value = prefs.mrp;
   if (prefs.sellingPrice) $('selling-price').value = prefs.sellingPrice;
   if (prefs.vertical) $('vertical').value = prefs.vertical;
+  $('listing-brand').value = prefs.listingBrand || prefs.profile?.brand || 'TAN';
   setPriceMode(prefs.priceMode === 'ladder' ? 'ladder' : 'same', false);
   setBatchCount(prefs.batchCount ?? 5, false);
 
   fillProfileForm(prefs.profile);
   renderProfile();
+
+  $('listing-brand').addEventListener('change', () => {
+    const brand = activeBrand();
+    $('listing-brand').value = brand;
+    state.prefs.listingBrand = brand;
+    savePrefs();
+    toast(`Brand for Flipkart auto-fill: ${brand}`, 'ok');
+  });
 
   if (prefs.keys) {
     (prefs.keys.gemini || []).forEach((value, index) => {
