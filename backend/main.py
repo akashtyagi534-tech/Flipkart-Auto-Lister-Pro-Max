@@ -318,6 +318,8 @@ async def run_bulk_job(job_id: str, payload: dict[str, Any]) -> None:
             job["warning"] = "Gated Brand detected: Flipkart approval may be required before listing."
             _log(job, job["warning"])
         job["template_downloaded"] = blank_path is not None
+        if blank_path:
+            job["original_template_name"] = Path(blank_path).name
         _stage(job, 3, "Downloading Official Flipkart Template", 60)
 
         # ---- Stage 4: catalog + column mapping -----------------------------
@@ -460,6 +462,7 @@ async def bulk_list(body: BulkListRequest, background_tasks: BackgroundTasks) ->
         "confirmation_screenshot": None,
         "rows_generated": 0,
         "template_downloaded": False,
+        "original_template_name": None,
         "upload_status": None,
         "warning": None,
         "created_at": __import__("time").time(),

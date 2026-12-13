@@ -63,6 +63,14 @@ Keys (5 Gemini, OpenRouter, ImgBB, optional Fal.ai) and seller defaults live onl
 
 `bulk-list` also accepts `mode: "template_only"` with `blank_template_base64` when you already downloaded a blank template yourself, and `skip_upload: true` to produce a workbook without contacting Flipkart.
 
+## Optional manual upload fallback (safe)
+
+The server-side Playwright upload is the primary path. If you prefer to attach the workbook yourself, the filled download keeps the original Flipkart template filename (e.g. `Flipkart_Listing_Template.xlsx`) so it is easy to recognise.
+
+On a desktop browser only, you can install [`tools/flipkart-manual-attach.user.js`](tools/flipkart-manual-attach.user.js) in Tampermonkey/Violentmonkey and open `seller.flipkart.com`. It adds an **“📎 Attach filled .xlsx”** button beside Flipkart's own file input. You pick the workbook; the script places it into that input and then stops. It never patches `HTMLInputElement.prototype.click`, never auto-clicks Flipkart's Upload button and never runs retry timers — you press Upload yourself.
+
+This helper is intentionally **not** part of the Capacitor app: the Flipkart login runs in a separate native WebView, so app JavaScript cannot script that page. That is exactly why the mapping and upload happen on the Railway backend.
+
 ## Verification
 
 ```bash

@@ -31,6 +31,7 @@ let activeJobId = null;
 let pollHandle = null;
 let renderedImageCount = 0;
 let xlsxUrl = null;
+let xlsxName = 'FLIPKART_BULK_FILLED.xlsx';
 
 /* ------------------------------------------------------------------ utils */
 function esc(value) {
@@ -299,6 +300,7 @@ $('cta').addEventListener('click', async () => {
     activeJobId = response.job_id;
     renderedImageCount = 0;
     xlsxUrl = null;
+    xlsxName = 'FLIPKART_BULK_FILLED.xlsx';
     $('progress-card').hidden = false;
     $('results').hidden = true;
     $('image-grid').innerHTML = '';
@@ -375,6 +377,11 @@ function renderJob(job) {
   }
 
   xlsxUrl = job.filled_xlsx_url || null;
+  const originalName = String(job.original_template_name || '').trim();
+  if (originalName) {
+    const clean = originalName.replace(/[^A-Za-z0-9._-]/g, '_');
+    xlsxName = /\.xlsx?$/i.test(clean) ? clean : `${clean}.xlsx`;
+  }
   $('download-xlsx').disabled = !xlsxUrl;
   $('result-count').textContent = `${job.rows_generated || 0} rows`;
   $('upload-status').textContent = job.upload_status
@@ -427,7 +434,7 @@ $('download-xlsx').addEventListener('click', () => {
   if (!xlsxUrl) return;
   const anchor = document.createElement('a');
   anchor.href = xlsxUrl;
-  anchor.download = 'FLIPKART_BULK_FILLED.xlsx';
+  anchor.download = xlsxName;
   anchor.target = '_blank';
   anchor.rel = 'noopener';
   document.body.appendChild(anchor);
