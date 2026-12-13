@@ -1,4 +1,4 @@
-# Flipkart Auto-Lister Pro Max
+# ListFlow AI — Flipkart Bulk Lister
 
 Production-ready, zero-stall bulk listing system:
 

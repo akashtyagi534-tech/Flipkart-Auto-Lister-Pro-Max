@@ -420,8 +420,8 @@ app.mount("/files", StaticFiles(directory=str(OUTPUT_DIR)), name="files")
 @app.get("/")
 def root() -> dict[str, Any]:
     return {
-        "service": "Flipkart Auto-Lister Pro Max",
-        "version": "1.0.0",
+        "service": "ListFlow AI - Flipkart Auto-Lister Pro Max",
+        "version": "2.0.0",
         "docs": "/docs",
     }
 
@@ -430,7 +430,7 @@ def root() -> dict[str, Any]:
 def health() -> dict[str, Any]:
     return {
         "status": "ok",
-        "version": "1.0.0",
+        "version": "2.0.0",
         "playwright_ready": FlipkartBot is not None,
         "login_session_valid": _has_login_session(),
         "modules": {
