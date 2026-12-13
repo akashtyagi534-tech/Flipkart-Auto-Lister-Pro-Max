@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+  <meta name="theme-color" content="#0b1220" />
+  <title>Flipkart Auto-Lister Pro Max</title>
+  <link rel="stylesheet" href="/style.css" />
+</head>
+<body>
+  <div class="app-shell">
+
+    <!-- ================= Connection bar ================= -->
+    <header class="topbar">
+      <div class="brand-lockup">
+        <div class="logo">F</div>
+        <div>
+          <h1>Auto-Lister <span>Pro Max</span></h1>
+          <p class="tagline">AI studio · bulk listing · zero mobile stalls</p>
+        </div>
+      </div>
+
+      <div class="server-block">
+        <label for="server-url">Railway Server URL</label>
+        <div class="server-row">
+          <input id="server-url" type="url" inputmode="url" autocomplete="off"
+                 placeholder="https://your-app.up.railway.app" />
+          <button id="btn-connect" class="btn btn-ghost" type="button">Connect</button>
+        </div>
+        <div class="connection-line">
+          <span id="conn-badge" class="badge badge-offline">Offline</span>
+          <span id="health-note" class="muted tiny">Not connected</span>
+        </div>
+      </div>
+
+      <button id="btn-sync-login" class="btn btn-outline sync-btn" type="button">
+        🔐 1-Tap Login &amp; Sync Flipkart Session
+      </button>
+      <p id="sync-status" class="status-line" role="status"></p>
+    </header>
+
+    <main>
+      <!-- ================= Product ================= -->
+      <section class="card">
+        <div class="card-head">
+          <h2>1 · Product &amp; Catalogue</h2>
+          <span class="chip-soft">5 – 500 variations</span>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>Product name</span>
+            <input id="product-name" type="text" placeholder="e.g. Herbal Hair Oil" />
+          </label>
+          <label class="field">
+            <span>Brand</span>
+            <input id="brand" type="text" placeholder="e.g. NatureGlow" />
+          </label>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>Vertical / Category</span>
+            <input id="vertical" type="text" value="Home &amp; Kitchen" />
+          </label>
+          <label class="field upload-field">
+            <span>Product photo <em>(optional — a neutral product image is used if blank)</em></span>
+            <input id="image-file" type="file" accept="image/*" />
+          </label>
+        </div>
+
+        <div class="image-preview-row" id="image-preview" hidden>
+          <img id="image-preview-img" alt="Selected product preview" />
+          <button id="btn-clear-image" class="btn btn-ghost btn-xs" type="button">Remove</button>
+        </div>
+
+        <div class="grid-2">
+          <label class="field">
+            <span>MRP (₹)</span>
+            <input id="mrp" type="number" min="1" step="1" value="499" />
+          </label>
+          <label class="field">
+            <span>Selling price (₹)</span>
+            <input id="selling" type="number" min="1" step="1" value="349" />
+          </label>
+        </div>
+
+        <div class="field">
+          <span>Price ladder</span>
+          <div class="segmented" id="ladder-toggle">
+            <button class="seg active" data-mode="same" type="button">Same Price</button>
+            <button class="seg" data-mode="ladder" type="button">Smart Price Ladder</button>
+          </div>
+        </div>
+
+        <div class="field">
+          <span>Batch size — tap a chip</span>
+          <div class="chip-row" id="batch-chips">
+            <button class="batch-chip" data-count="5" type="button">5</button>
+            <button class="batch-chip" data-count="10" type="button">10</button>
+            <button class="batch-chip" data-count="15" type="button">15</button>
+            <button class="batch-chip" data-count="20" type="button">20</button>
+            <button class="batch-chip" data-count="25" type="button">25</button>
+            <button class="batch-chip" data-count="30" type="button">30</button>
+            <button class="batch-chip" data-count="50" type="button">50</button>
+            <button class="batch-chip" data-count="100" type="button">100</button>
+            <button class="batch-chip" data-count="500" type="button">500</button>
+          </div>
+          <p class="muted tiny">Selected: <strong id="batch-count-label">20</strong> variations</p>
+        </div>
+      </section>
+
+      <!-- ================= AI keys ================= -->
+      <section class="card">
+        <details class="drawer">
+          <summary>
+            <h2>2 · Multi-AI Key Vault</h2>
+            <span class="muted tiny">keys stay in this device's local storage</span>
+          </summary>
+          <div class="grid-2">
+            <label class="field"><span>Gemini key 1</span><input class="key" id="gemini-1" type="password" /></label>
+            <label class="field"><span>Gemini key 2</span><input class="key" id="gemini-2" type="password" /></label>
+            <label class="field"><span>Gemini key 3</span><input class="key" id="gemini-3" type="password" /></label>
+            <label class="field"><span>Gemini key 4</span><input class="key" id="gemini-4" type="password" /></label>
+            <label class="field"><span>Gemini key 5</span><input class="key" id="gemini-5" type="password" /></label>
+            <label class="field"><span>OpenRouter key</span><input class="key" id="openrouter-key" type="password" /></label>
+            <label class="field"><span>ImgBB free key</span><input class="key" id="imgbb-key" type="password" /></label>
+            <label class="field"><span>Fal.ai key <em>(optional)</em></span><input class="key" id="fal-key" type="password" /></label>
+          </div>
+        </details>
+      </section>
+
+      <!-- ================= Seller defaults ================= -->
+      <section class="card">
+        <details class="drawer">
+          <summary>
+            <h2>3 · Seller Defaults Drawer</h2>
+            <span class="muted tiny">used for every generated variation</span>
+          </summary>
+          <div class="grid-2">
+            <label class="field"><span>Brand</span><input id="d-brand" type="text" /></label>
+            <label class="field"><span>HSN</span><input id="d-hsn" type="text" value="33049900" /></label>
+            <label class="field"><span>Tax code</span><input id="d-tax" type="text" value="GST_18" /></label>
+            <label class="field"><span>Shelf life</span><input id="d-shelf" type="text" value="24 months" /></label>
+            <label class="field field-wide"><span>Manufacturer details</span><input id="d-manufacturer" type="text" /></label>
+            <label class="field field-wide"><span>Packer details</span><input id="d-packer" type="text" /></label>
+            <label class="field"><span>Weight (kg)</span><input id="d-weight" type="number" step="0.01" value="0.5" /></label>
+            <label class="field"><span>Stock</span><input id="d-stock" type="number" value="100" /></label>
+            <label class="field"><span>Length (cm)</span><input id="d-length" type="number" step="0.1" value="20" /></label>
+            <label class="field"><span>Breadth (cm)</span><input id="d-breadth" type="number" step="0.1" value="15" /></label>
+            <label class="field"><span>Height (cm)</span><input id="d-height" type="number" step="0.1" value="10" /></label>
+            <label class="field"><span>Procurement SLA (days)</span><input id="d-sla" type="number" value="2" /></label>
+          </div>
+        </details>
+      </section>
+
+      <!-- ================= CTA ================= -->
+      <button id="cta" class="btn btn-primary cta" type="button">
+        🚀 Generate Studio Photos &amp; Auto-List on Flipkart
+      </button>
+      <p id="cta-error" class="error-line" role="alert"></p>
+
+      <!-- ================= Progress ================= -->
+      <section id="progress-card" class="card progress-card" hidden>
+        <div class="card-head">
+          <h2>Server progress</h2>
+          <span id="progress-pct" class="chip-soft">0%</span>
+        </div>
+        <div class="progress-track"><div id="progress-bar" class="progress-bar"></div></div>
+        <ol class="stages" id="stage-list">
+          <li data-stage="1"><span class="dot"></span><div><strong>Stage 1</strong><small>Rendering 4 Studio 1200x1200 Photos</small></div></li>
+          <li data-stage="2"><span class="dot"></span><div><strong>Stage 2</strong><small>Hosting Permanent .jpg Links</small></div></li>
+          <li data-stage="3"><span class="dot"></span><div><strong>Stage 3</strong><small>Downloading Official Flipkart Template</small></div></li>
+          <li data-stage="4"><span class="dot"></span><div><strong>Stage 4</strong><small>Mapping N Variations &amp; Price Ladder</small></div></li>
+          <li data-stage="5"><span class="dot"></span><div><strong>Stage 5</strong><small>Uploading to Flipkart Bulk QC + Download .xlsx Backup</small></div></li>
+        </ol>
+        <p id="job-state" class="muted tiny"></p>
+      </section>
+
+      <!-- ================= Results ================= -->
+      <section id="results" class="card" hidden>
+        <div class="card-head"><h2>Results</h2><span id="result-count" class="chip-soft"></span></div>
+        <div id="warning-box" class="warning-box" hidden></div>
+        <div id="image-grid" class="image-grid"></div>
+        <div class="result-actions">
+          <button id="download-xlsx" class="btn btn-primary" type="button">📥 Download Filled Flipkart .xlsx</button>
+          <span id="upload-status" class="muted tiny"></span>
+        </div>
+        <details class="drawer logs-drawer">
+          <summary><h3>Server log</h3></summary>
+          <ul id="log-list" class="log-list"></ul>
+        </details>
+      </section>
+    </main>
+
+    <footer class="footer">
+      <span>Railway-side Playwright · no mobile WebView stalls · no fake timers</span>
+    </footer>
+  </div>
+
+  <script type="module" src="/main.js"></script>
+</body>
+</html>

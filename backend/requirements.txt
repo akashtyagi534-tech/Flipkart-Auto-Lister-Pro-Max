@@ -1,0 +1,11 @@
+fastapi
+uvicorn[standard]
+python-multipart
+playwright
+openpyxl
+xlrd
+pandas
+pillow
+httpx
+google-genai
+pydantic

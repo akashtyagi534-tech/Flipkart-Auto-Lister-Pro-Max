@@ -1,0 +1,14 @@
+{
+  "appId": "com.flipkart.autolister",
+  "appName": "Flipkart Auto-Lister Pro Max",
+  "webDir": "dist",
+  "bundledWebRuntime": false,
+  "android": {
+    "allowMixedContent": true,
+    "captureInput": false,
+    "webContentsDebuggingEnabled": false
+  },
+  "server": {
+    "androidScheme": "https"
+  }
+}
