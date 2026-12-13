@@ -782,8 +782,8 @@ public class MainActivity extends BridgeActivity {
         final WebView web = browserWebView;
         if (web == null) return;
         pendingBrandFill = false;
-        String brand = activeBrand == null ? "Generic" : activeBrand.trim();
-        if (brand.isEmpty()) brand = "Generic";
+        String rawBrand = activeBrand == null ? "Generic" : activeBrand.trim();
+        String brand = rawBrand.isEmpty() ? "Generic" : rawBrand;
         String script = "(function(){var brand=" + JSONObject.quote(brand) + ";"
                 + "var report=function(m){try{if(window.ListFlowStatus)ListFlowStatus.report(m);}catch(e){}};"
                 + "var visible=function(el){return el&&el.offsetParent!==null&&!el.disabled;};"
