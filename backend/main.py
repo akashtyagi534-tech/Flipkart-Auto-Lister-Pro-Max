@@ -21,7 +21,7 @@ import uuid
 from pathlib import Path
 from typing import Any
 
-from fastapi import BackgroundTasks, FastAPI, HTTPException, Request
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -65,7 +65,7 @@ except Exception as _preview_exc:  # pragma: no cover - defensive bootstrap
     _IMPORT_ERRORS["catalog_preview"] = str(_preview_exc)
     log.warning("Preview module unavailable: %s", _preview_exc)
 
-app = FastAPI(title="ListFlow AI - Flipkart Auto Lister", version="2.2.0")
+app = FastAPI(title="ListFlow AI - Flipkart Auto Lister", version="2.3.0")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -446,7 +446,7 @@ app.mount("/files", StaticFiles(directory=str(OUTPUT_DIR)), name="files")
 def root() -> dict[str, Any]:
     return {
         "service": "ListFlow AI - Flipkart Auto-Lister Pro Max",
-        "version": "2.2.0",
+        "version": "2.3.0",
         "docs": "/docs",
     }
 
@@ -455,7 +455,7 @@ def root() -> dict[str, Any]:
 def health() -> dict[str, Any]:
     return {
         "status": "ok",
-        "version": "2.2.0",
+        "version": "2.3.0",
         "playwright_ready": FlipkartBot is not None,
         "login_session_valid": _has_login_session(),
         "modules": {
@@ -535,6 +535,68 @@ def preview_get(catalog_id: str) -> JSONResponse:
     if result is None:
         raise HTTPException(status_code=404, detail="Unknown catalog_id")
     return JSONResponse(result)
+
+
+@app.post("/api/catalog/{catalog_id}/fill-template")
+async def fill_catalog_template(
+    catalog_id: str,
+    template: UploadFile = File(...),
+    rows_json: str | None = Form(default=None),
+    filename: str | None = Form(default=None),
+) -> FileResponse:
+    """Fill an uploaded Flipkart template with a stored (or supplied) catalogue.
+
+    ``rows_json`` lets the mobile app fill an offline catalogue that has not
+    been persisted on the server yet. Without it the catalogue is loaded from
+    ``/api/preview/generate`` storage by ``catalog_id``.
+    """
+    if _preview is None or fill_template is None:
+        raise HTTPException(status_code=503, detail="Template fill engine unavailable")
+
+    rows: list[dict[str, Any]] | None = None
+    if rows_json:
+        try:
+            parsed = json.loads(rows_json)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=f"rows_json is not valid JSON: {exc}") from exc
+        if isinstance(parsed, list) and parsed:
+            rows = [dict(item) for item in parsed if isinstance(item, dict)]
+    if rows is None:
+        catalog = _preview.load_catalog(catalog_id)
+        if catalog is None:
+            raise HTTPException(status_code=404, detail="Unknown catalog_id")
+        rows = list(catalog.get("rows") or [])
+    if not rows:
+        raise HTTPException(status_code=400, detail="Catalogue has no rows to fill")
+
+    raw = await template.read()
+    if not raw:
+        raise HTTPException(status_code=400, detail="Uploaded template is empty")
+    if len(raw) > 60 * 1024 * 1024:
+        raise HTTPException(status_code=413, detail="Template is larger than 60 MB")
+
+    suffix = Path(template.filename or filename or "template.xlsx").suffix.lower()
+    if suffix not in (".xlsx", ".xlsm", ".xls", ".csv", ".html", ".htm"):
+        suffix = ".xlsx"
+    token = uuid.uuid4().hex[:12]
+    blank_path = OUTPUT_DIR / f"uploaded_template_{token}{suffix}"
+    filled_path = OUTPUT_DIR / f"FLIPKART_FILLED_{catalog_id}_{token}.xlsx"
+    blank_path.write_bytes(raw)
+    try:
+        fill_template(str(blank_path), rows, str(filled_path))
+    except Exception as exc:  # noqa: BLE001 - return the real reason
+        raise HTTPException(status_code=500, detail=f"Template fill failed: {exc}") from exc
+    finally:
+        try:
+            blank_path.unlink()
+        except OSError:
+            pass
+
+    return FileResponse(
+        filled_path,
+        media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        filename="Flipkart_Filled_Catalog.xlsx",
+    )
 
 
 @app.get("/api/images/variant/{catalog_id}/{row}/{filename}")

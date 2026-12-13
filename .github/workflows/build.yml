@@ -25,6 +25,8 @@ jobs:
           python -c "import main, studio_images, ai_catalog, template_mapper, flipkart_bot; print('backend imports OK')"
       - name: Verify 500-row uniqueness and image variants
         run: python backend/verify_variations.py
+      - name: Verify 500-row template fill
+        run: python backend/verify_template_fill.py
 
   web:
     name: Web client build

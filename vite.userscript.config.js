@@ -3,7 +3,7 @@ import { defineConfig } from 'vite';
 const METADATA = `// ==UserScript==
 // @name         ListFlow AI - Flipkart Bulk Listing Overlay
 // @namespace    https://github.com/akashtyagi534-tech/Flipkart-Auto-Lister-Pro-Max
-// @version      2.2.0
+// @version      2.3.0
 // @description  Fills Flipkart's official bulk template with ListFlow listings and attaches it on demand.
 // @match        https://seller.flipkart.com/*
 // @grant        none

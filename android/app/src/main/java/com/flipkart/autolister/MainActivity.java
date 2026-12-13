@@ -1,20 +1,43 @@
 package com.flipkart.autolister;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
+import android.app.AlertDialog;
 import android.app.Dialog;
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Color;
+import android.graphics.Typeface;
+import android.media.MediaScannerConnection;
+import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Environment;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+import android.util.Base64;
 import android.view.Gravity;
+import android.view.View;
 import android.view.ViewGroup;
 import android.webkit.CookieManager;
 import android.webkit.JavascriptInterface;
+import android.webkit.URLUtil;
+import android.webkit.ValueCallback;
 import android.webkit.WebChromeClient;
+import android.webkit.WebResourceRequest;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
 import android.widget.Button;
 import android.widget.LinearLayout;
+import android.widget.ProgressBar;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -23,16 +46,26 @@ import com.getcapacitor.BridgeActivity;
 import org.json.JSONArray;
 import org.json.JSONObject;
 
+import java.io.ByteArrayOutputStream;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
 /**
- * Capacitor host activity.
+ * Capacitor host activity plus the unified in-app Flipkart Seller browser.
  *
- * Adds a small JavaScript bridge used by the web UI to open a native WebView
- * on seller.flipkart.com. The user logs in there, taps "Save & Sync Session to
- * Server" and every Flipkart cookie is exported to JavaScript as JSON so the
- * web layer can POST it to /api/flipkart/sync-cookies.
- *
- * No DOM auto-clicking and no timers run on the phone: all slow work happens
- * on the Railway backend.
+ * One WebView keeps the seller login, shows the full Flipkart flow and exposes a
+ * sticky bottom bar with brand auto-fill and Excel template auto-fill. Template
+ * downloads (https, blob: and data:) are captured natively and handed to the
+ * web layer, which fills every catalogue row and returns the finished workbook
+ * to {@link #saveFilledTemplate(String, String)} for saving in Downloads/.
  */
 public class MainActivity extends BridgeActivity {
 
@@ -40,9 +73,25 @@ public class MainActivity extends BridgeActivity {
     private static final String DESKTOP_UA =
             "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) "
                     + "Chrome/120.0.0.0 Safari/537.36";
+    private static final String CHANNEL_ID = "listflow_downloads";
+    private static final int REQ_TEMPLATE = 4242;
+    private static final int REQ_FILE_CHOOSER = 4343;
+    private static final int REQ_NOTIFICATIONS = 4344;
+    private static final int REQ_STORAGE = 4345;
+    private static final long MAX_BYTES = 60L * 1024 * 1024;
+    private static final String XLSX_MIME =
+            "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
 
-    private Dialog loginDialog;
-    private WebView loginWebView;
+    private Dialog browserDialog;
+    private WebView browserWebView;
+    private TextView browserStatus;
+    private ProgressBar browserProgress;
+    private ValueCallback<Uri[]> fileChooserCallback;
+    private volatile boolean browserLoading = false;
+    private volatile boolean pendingBrandFill = false;
+    private String activeBrand = "Generic";
+    private final ExecutorService io = Executors.newFixedThreadPool(3);
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
     @Override
     public void onCreate(Bundle savedInstanceState) {
@@ -55,17 +104,91 @@ public class MainActivity extends BridgeActivity {
             }
             getBridge().getWebView().addJavascriptInterface(this, "FlipkartBridge");
         } catch (Exception ignored) {
-            // Bridge attachment is best effort; the app still works in a browser.
+            // Bridge attachment is best effort; the app still works without it.
+        }
+        createNotificationChannel();
+        requestSystemPermissions();
+    }
+
+    private void requestSystemPermissions() {
+        try {
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
+            }
+            if (Build.VERSION.SDK_INT >= 23 && Build.VERSION.SDK_INT < 29
+                    && checkSelfPermission(Manifest.permission.WRITE_EXTERNAL_STORAGE)
+                    != PackageManager.PERMISSION_GRANTED) {
+                requestPermissions(new String[]{Manifest.permission.WRITE_EXTERNAL_STORAGE}, REQ_STORAGE);
+            }
+        } catch (Exception ignored) {
         }
     }
 
-    /** Called from the web UI: show the native Flipkart login WebView. */
-    @JavascriptInterface
-    public void openFlipkartLogin() {
-        runOnUiThread(this::showLoginDialog);
+    private void createNotificationChannel() {
+        if (Build.VERSION.SDK_INT < 26) return;
+        try {
+            NotificationChannel channel = new NotificationChannel(
+                    CHANNEL_ID, "Template downloads", NotificationManager.IMPORTANCE_DEFAULT);
+            NotificationManager manager = getSystemService(NotificationManager.class);
+            if (manager != null) manager.createNotificationChannel(channel);
+        } catch (Exception ignored) {
+        }
     }
 
-    /** Called from the web UI: return all Flipkart cookies as a JSON array string. */
+    /* ------------------------------------------------------------- JS bridge */
+
+    /** Opens the unified in-app Flipkart browser. */
+    @JavascriptInterface
+    public void openFlipkartSeller(String handoffJson) {
+        try {
+            JSONObject handoff = new JSONObject(handoffJson == null ? "{}" : handoffJson);
+            String brand = handoff.optString("brand", "");
+            if (!brand.isEmpty()) activeBrand = brand;
+        } catch (Exception ignored) {
+        }
+        runOnUiThread(this::showBrowser);
+    }
+
+    /** Backwards-compatible alias used by older web bundles. */
+    @JavascriptInterface
+    public void openFlipkartLogin() {
+        openFlipkartSeller("{}");
+    }
+
+    /** Saves the filled workbook returned by the web layer into Downloads/. */
+    @JavascriptInterface
+    public void saveFilledTemplate(String base64, String filename) {
+        io.execute(() -> {
+            try {
+                byte[] data = Base64.decode(stripDataPrefix(base64), Base64.DEFAULT);
+                String safe = sanitizeFilename(filename);
+                Uri saved = saveToDownloads(data, safe, XLSX_MIME);
+                mainHandler.post(() -> {
+                    updateStatus("✅ Filled Excel saved to Downloads! Tap Upload File above.");
+                    Toast.makeText(this, "Filled Excel saved to Downloads", Toast.LENGTH_LONG).show();
+                    notifyDownload(saved == null ? safe : saved.getLastPathSegment(), safe);
+                });
+            } catch (Exception error) {
+                mainHandler.post(() -> updateStatus("Save failed: " + error.getMessage()));
+            }
+        });
+    }
+
+    /** Opens Android's document picker for an already-downloaded template. */
+    @JavascriptInterface
+    public void pickTemplate() {
+        runOnUiThread(this::launchTemplatePicker);
+    }
+
+    /** Updates the sticky bar status text from the web fill pipeline. */
+    @JavascriptInterface
+    public void setBrowserStatus(String message) {
+        updateStatus(message);
+    }
+
+    /** Returns all Flipkart cookies as a JSON array string. */
     @JavascriptInterface
     public String getFlipkartCookies() {
         JSONArray result = new JSONArray();
@@ -78,18 +201,13 @@ public class MainActivity extends BridgeActivity {
             if (header == null || header.isEmpty()) {
                 return result.toString();
             }
-            String[] pairs = header.split(";");
-            for (String pair : pairs) {
+            for (String pair : header.split(";")) {
                 String trimmed = pair.trim();
                 int idx = trimmed.indexOf('=');
-                if (idx <= 0) {
-                    continue;
-                }
-                String name = trimmed.substring(0, idx).trim();
-                String value = trimmed.substring(idx + 1).trim();
+                if (idx <= 0) continue;
                 JSONObject cookie = new JSONObject();
-                cookie.put("name", name);
-                cookie.put("value", value);
+                cookie.put("name", trimmed.substring(0, idx).trim());
+                cookie.put("value", trimmed.substring(idx + 1).trim());
                 cookie.put("domain", ".flipkart.com");
                 cookie.put("path", "/");
                 cookie.put("expires", -1);
@@ -104,39 +222,46 @@ public class MainActivity extends BridgeActivity {
         return result.toString();
     }
 
+    /* ----------------------------------------------------- unified browser */
+
     @SuppressLint("SetJavaScriptEnabled")
-    private void showLoginDialog() {
-        dismissDialog();
+    private void showBrowser() {
+        if (browserDialog != null && browserDialog.isShowing()) {
+            browserDialog.dismiss();
+        }
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(Color.parseColor("#0B1220"));
 
-        LinearLayout bar = new LinearLayout(this);
-        bar.setOrientation(LinearLayout.HORIZONTAL);
-        bar.setBackgroundColor(Color.parseColor("#111c2e"));
-        bar.setPadding(16, 14, 16, 14);
-        bar.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout topBar = new LinearLayout(this);
+        topBar.setOrientation(LinearLayout.HORIZONTAL);
+        topBar.setGravity(Gravity.CENTER_VERTICAL);
+        topBar.setBackgroundColor(Color.parseColor("#111c2e"));
+        topBar.setPadding(dp(14), dp(10), dp(14), dp(10));
 
-        TextView back = new TextView(this);
-        back.setText("← Back & Save");
-        back.setTextColor(Color.WHITE);
-        back.setTextSize(15f);
-        LinearLayout.LayoutParams backParams =
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        back.setLayoutParams(backParams);
-        back.setOnClickListener(view -> saveAndClose());
-        bar.addView(back);
+        TextView title = new TextView(this);
+        title.setText("Flipkart Seller");
+        title.setTextColor(Color.WHITE);
+        title.setTextSize(16f);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        topBar.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        Button save = new Button(this);
-        save.setText("Save & Sync Session to Server");
-        save.setTextSize(12f);
-        save.setOnClickListener(view -> saveAndClose());
-        bar.addView(save, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        root.addView(bar, new LinearLayout.LayoutParams(
+        TextView close = new TextView(this);
+        close.setText("✕");
+        close.setTextColor(Color.WHITE);
+        close.setTextSize(20f);
+        close.setPadding(dp(10), 0, dp(4), 0);
+        close.setOnClickListener(view -> closeBrowser());
+        topBar.addView(close);
+        root.addView(topBar, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        browserProgress = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        browserProgress.setMax(100);
+        browserProgress.setVisibility(View.GONE);
+        root.addView(browserProgress, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(3)));
 
         WebView web = new WebView(this);
         WebSettings settings = web.getSettings();
@@ -146,72 +271,583 @@ public class MainActivity extends BridgeActivity {
         settings.setLoadWithOverviewMode(true);
         settings.setUseWideViewPort(true);
         settings.setUserAgentString(DESKTOP_UA);
+        settings.setSupportMultipleWindows(false);
+        settings.setJavaScriptCanOpenWindowsAutomatically(true);
+        settings.setAllowFileAccess(false);
+        settings.setAllowContentAccess(true);
+        settings.setMixedContentMode(WebSettings.MIXED_CONTENT_COMPATIBILITY_MODE);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.LOLLIPOP) {
             CookieManager.getInstance().setAcceptThirdPartyCookies(web, true);
         }
+
         web.setWebViewClient(new WebViewClient() {
             @Override
+            public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
+                return handleUrl(request.getUrl() == null ? "" : request.getUrl().toString());
+            }
+
+            @Override
             public boolean shouldOverrideUrlLoading(WebView view, String url) {
-                if (url != null && url.startsWith("tel:")) {
-                    return true;
-                }
-                return false;
+                return handleUrl(url == null ? "" : url);
+            }
+
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                browserLoading = true;
+                if (browserProgress != null) browserProgress.setVisibility(View.VISIBLE);
+            }
+
+            @Override
+            public void onPageFinished(WebView view, String url) {
+                browserLoading = false;
+                if (browserProgress != null) browserProgress.setVisibility(View.GONE);
+                view.evaluateJavascript(DOWNLOAD_HOOK_SCRIPT, null);
+                if (pendingBrandFill) runBrandFill();
             }
         });
-        web.setWebChromeClient(new WebChromeClient());
-        web.loadUrl(SELLER_URL);
+
+        web.setWebChromeClient(new WebChromeClient() {
+            @Override
+            public void onProgressChanged(WebView view, int progress) {
+                if (browserProgress != null) browserProgress.setProgress(progress);
+            }
+
+            @Override
+            public boolean onShowFileChooser(
+                    WebView view,
+                    ValueCallback<Uri[]> callback,
+                    FileChooserParams params) {
+                if (fileChooserCallback != null) fileChooserCallback.onReceiveValue(null);
+                fileChooserCallback = callback;
+                Intent intent;
+                try {
+                    intent = params.createIntent();
+                } catch (Exception error) {
+                    intent = new Intent(Intent.ACTION_GET_CONTENT);
+                    intent.addCategory(Intent.CATEGORY_OPENABLE);
+                    intent.setType("*/*");
+                }
+                try {
+                    startActivityForResult(intent, REQ_FILE_CHOOSER);
+                    return true;
+                } catch (Exception error) {
+                    fileChooserCallback = null;
+                    return false;
+                }
+            }
+        });
+
+        web.addJavascriptInterface(new DownloadBridge(), "ListFlowDownload");
+        web.setDownloadListener((url, userAgent, contentDisposition, mimeType, contentLength) ->
+                handleDownload(url, userAgent, contentDisposition, mimeType));
+
         root.addView(web, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        loginWebView = web;
-        loginDialog = new Dialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
-        loginDialog.setContentView(root);
-        loginDialog.setOnDismissListener(dialog -> {
-            if (loginWebView != null) {
+        LinearLayout bottom = new LinearLayout(this);
+        bottom.setOrientation(LinearLayout.VERTICAL);
+        bottom.setBackgroundColor(Color.parseColor("#111c2e"));
+        bottom.setPadding(dp(10), dp(8), dp(10), dp(10));
+
+        browserStatus = new TextView(this);
+        browserStatus.setText("Ready. Log in, then download the template.");
+        browserStatus.setTextColor(Color.parseColor("#cbd5e1"));
+        browserStatus.setTextSize(11.5f);
+        browserStatus.setPadding(0, 0, 0, dp(6));
+        bottom.addView(browserStatus, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        Button brandButton = new Button(this);
+        brandButton.setAllCaps(false);
+        brandButton.setText("📋 Auto-Fill Brand / Step");
+        brandButton.setOnClickListener(view -> requestBrandFill());
+        bottom.addView(brandButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        LinearLayout actionRow = new LinearLayout(this);
+        actionRow.setOrientation(LinearLayout.HORIZONTAL);
+        Button templateButton = new Button(this);
+        templateButton.setAllCaps(false);
+        templateButton.setText("⚡ Auto-Fill Excel Template");
+        templateButton.setOnClickListener(view -> showTemplateOptions());
+        actionRow.addView(templateButton, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        Button backButton = new Button(this);
+        backButton.setAllCaps(false);
+        backButton.setText("← Back");
+        backButton.setOnClickListener(view -> closeBrowser());
+        actionRow.addView(backButton, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        bottom.addView(actionRow, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        root.addView(bottom, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        browserWebView = web;
+        browserDialog = new Dialog(this, android.R.style.Theme_Material_NoActionBar_Fullscreen);
+        browserDialog.setContentView(root);
+        browserDialog.setOnDismissListener(dialog -> {
+            exportCookiesToApp();
+            if (browserWebView != null) {
                 try {
-                    loginWebView.destroy();
+                    browserWebView.destroy();
                 } catch (Exception ignored) {
                 }
-                loginWebView = null;
+                browserWebView = null;
             }
-            loginDialog = null;
+            browserDialog = null;
+            browserStatus = null;
+            browserProgress = null;
         });
-        loginDialog.show();
+        browserDialog.show();
+        web.loadUrl(SELLER_URL);
     }
 
-    /** Export cookies to JavaScript, then close the native login view. */
-    private void saveAndClose() {
-        final String json = getFlipkartCookies();
-        try {
-            getBridge().getWebView().evaluateJavascript(
-                    "window.dispatchEvent(new CustomEvent('flipkart-cookies-ready', { detail: "
-                            + json + " }));",
-                    null);
-            Toast.makeText(this, "Flipkart session exported to app", Toast.LENGTH_SHORT).show();
-        } catch (Exception error) {
-            Toast.makeText(this, "Cookie export failed: " + error.getMessage(), Toast.LENGTH_LONG).show();
+    private boolean handleUrl(String url) {
+        if (url == null || url.isEmpty()) return false;
+        if (url.startsWith("http://") || url.startsWith("https://")
+                || url.startsWith("about:") || url.startsWith("data:")
+                || url.startsWith("blob:") || url.startsWith("javascript:")) {
+            return false;
         }
-        dismissDialog();
+        try {
+            if (url.startsWith("intent:")) {
+                Intent intent = Intent.parseUri(url, Intent.URI_INTENT_SCHEME);
+                intent.addCategory(Intent.CATEGORY_BROWSABLE);
+                startActivity(intent);
+            } else if (url.startsWith("tel:") || url.startsWith("mailto:")
+                    || url.startsWith("upi:") || url.startsWith("whatsapp:")) {
+                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            }
+        } catch (Exception ignored) {
+        }
+        return true;
     }
 
-    private void dismissDialog() {
-        final Dialog dialog = loginDialog;
-        if (dialog != null && dialog.isShowing()) {
-            runOnUiThread(() -> {
-                try {
-                    dialog.dismiss();
-                } catch (Exception ignored) {
-                }
-            });
+    private void closeBrowser() {
+        Dialog dialog = browserDialog;
+        if (dialog != null && dialog.isShowing()) dialog.dismiss();
+    }
+
+    private void exportCookiesToApp() {
+        try {
+            String json = getFlipkartCookies();
+            CookieManager.getInstance().flush();
+            WebView appWeb = getBridge() == null ? null : getBridge().getWebView();
+            if (appWeb != null && json != null && !json.equals("[]")) {
+                appWeb.evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('flipkart-cookies-ready',{detail:"
+                                + json + "}));", null);
+            }
+        } catch (Exception ignored) {
         }
     }
 
     @Override
     public void onBackPressed() {
-        if (loginDialog != null && loginDialog.isShowing()) {
-            saveAndClose();
+        if (browserDialog != null && browserDialog.isShowing()) {
+            if (browserWebView != null && browserWebView.canGoBack()) {
+                browserWebView.goBack();
+            } else {
+                closeBrowser();
+            }
             return;
         }
         super.onBackPressed();
     }
+
+    /* ------------------------------------------------------ template capture */
+
+    private class DownloadBridge {
+        @JavascriptInterface
+        public void captureBase64(String name, String base64) {
+            try {
+                byte[] bytes = Base64.decode(stripDataPrefix(base64), Base64.DEFAULT);
+                deliverTemplate(name, bytes);
+            } catch (Exception error) {
+                updateStatus("Capture failed: " + error.getMessage());
+            }
+        }
+    }
+
+    private void handleDownload(String url, String userAgent, String contentDisposition, String mimeType) {
+        if (url == null || url.isEmpty()) return;
+        if (url.startsWith("data:")) {
+            handleDataUrl(url, contentDisposition);
+            return;
+        }
+        if (url.startsWith("blob:")) {
+            captureBlob(url, contentDisposition);
+            return;
+        }
+        if (!looksLikeTemplate(url, contentDisposition, mimeType)) {
+            updateStatus("Download ignored (not an Excel template)");
+            return;
+        }
+        updateStatus("Downloading template…");
+        io.execute(() -> {
+            try {
+                byte[] bytes = fetchBytes(url, userAgent);
+                deliverTemplate(guessFilename(url, contentDisposition, mimeType), bytes);
+            } catch (Exception error) {
+                updateStatus("Download failed: " + error.getMessage());
+            }
+        });
+    }
+
+    private boolean looksLikeTemplate(String url, String disposition, String mime) {
+        String joined = (url + " " + (disposition == null ? "" : disposition)
+                + " " + (mime == null ? "" : mime)).toLowerCase(Locale.ROOT);
+        return joined.contains("xls") || joined.contains("sheet") || joined.contains("excel");
+    }
+
+    private byte[] fetchBytes(String url, String userAgent) throws Exception {
+        String current = url;
+        for (int hop = 0; hop < 6; hop += 1) {
+            HttpURLConnection connection = (HttpURLConnection) new URL(current).openConnection();
+            connection.setInstanceFollowRedirects(false);
+            connection.setConnectTimeout(30000);
+            connection.setReadTimeout(90000);
+            connection.setRequestProperty("User-Agent", userAgent == null ? DESKTOP_UA : userAgent);
+            String cookie = CookieManager.getInstance().getCookie(current);
+            if (cookie != null && !cookie.isEmpty()) {
+                connection.setRequestProperty("Cookie", cookie);
+            }
+            int code = connection.getResponseCode();
+            if (code >= 300 && code < 400) {
+                String location = connection.getHeaderField("Location");
+                connection.disconnect();
+                if (location == null) throw new Exception("Redirect without Location");
+                current = new URL(new URL(current), location).toString();
+                continue;
+            }
+            if (code >= 400) {
+                connection.disconnect();
+                throw new Exception("HTTP " + code);
+            }
+            try (InputStream input = connection.getInputStream()) {
+                return readLimited(input);
+            } finally {
+                connection.disconnect();
+            }
+        }
+        throw new Exception("Too many redirects");
+    }
+
+    private byte[] readLimited(InputStream input) throws Exception {
+        ByteArrayOutputStream output = new ByteArrayOutputStream();
+        byte[] buffer = new byte[16384];
+        int read;
+        long total = 0;
+        while ((read = input.read(buffer)) != -1) {
+            total += read;
+            if (total > MAX_BYTES) throw new Exception("File larger than 60 MB");
+            output.write(buffer, 0, read);
+        }
+        return output.toByteArray();
+    }
+
+    private void handleDataUrl(String url, String disposition) {
+        try {
+            int comma = url.indexOf(',');
+            if (comma < 0) throw new Exception("Malformed data URL");
+            String meta = url.substring(0, comma);
+            String payload = url.substring(comma + 1);
+            byte[] bytes = meta.contains(";base64")
+                    ? Base64.decode(payload, Base64.DEFAULT)
+                    : Uri.decode(payload).getBytes(StandardCharsets.UTF_8);
+            deliverTemplate(filenameFromDisposition(disposition, "Flipkart_Template.xlsx"), bytes);
+        } catch (Exception error) {
+            updateStatus("Data download failed: " + error.getMessage());
+        }
+    }
+
+    private void captureBlob(String blobUrl, String disposition) {
+        String name = filenameFromDisposition(disposition, "Flipkart_Template.xlsx");
+        String script = "(async function(){try{var r=await fetch(" + JSONObject.quote(blobUrl) + ");"
+                + "var b=await r.blob();var fr=new FileReader();"
+                + "fr.onloadend=function(){var s=String(fr.result||'');var i=s.indexOf(',');"
+                + "ListFlowDownload.captureBase64(" + JSONObject.quote(name)
+                + ", i>=0?s.slice(i+1):'');};fr.readAsDataURL(b);}"
+                + "catch(e){console.log('listflow blob capture',e);}})();";
+        updateStatus("Capturing template download…");
+        WebView web = browserWebView;
+        if (web != null) web.post(() -> web.evaluateJavascript(script, null));
+    }
+
+    private void deliverTemplate(String name, byte[] bytes) {
+        if (bytes == null || bytes.length == 0) {
+            updateStatus("Empty template download");
+            return;
+        }
+        try {
+            JSONObject detail = new JSONObject();
+            detail.put("name", name == null || name.isEmpty() ? "Flipkart_Template.xlsx" : name);
+            detail.put("base64", Base64.encodeToString(bytes, Base64.NO_WRAP));
+            String script = "window.dispatchEvent(new CustomEvent('listflow-template-captured',{detail:"
+                    + detail + "}));";
+            mainHandler.post(() -> {
+                updateStatus("Template captured · filling listings…");
+                try {
+                    WebView appWeb = getBridge() == null ? null : getBridge().getWebView();
+                    if (appWeb != null) appWeb.evaluateJavascript(script, null);
+                } catch (Exception error) {
+                    updateStatus("Could not reach the app: " + error.getMessage());
+                }
+            });
+        } catch (Exception error) {
+            updateStatus("Template handoff failed: " + error.getMessage());
+        }
+    }
+
+    private String guessFilename(String url, String disposition, String mime) {
+        String name = URLUtil.guessFileName(url, disposition, mime);
+        String lower = name == null ? "" : name.toLowerCase(Locale.ROOT);
+        if (!(lower.endsWith(".xlsx") || lower.endsWith(".xls") || lower.endsWith(".xlsm")
+                || lower.endsWith(".csv") || lower.endsWith(".html"))) {
+            name = "Flipkart_Template.xlsx";
+        }
+        return name;
+    }
+
+    private String filenameFromDisposition(String disposition, String fallback) {
+        if (disposition != null) {
+            for (String part : disposition.split(";")) {
+                String trimmed = part.trim();
+                if (trimmed.toLowerCase(Locale.ROOT).startsWith("filename=")) {
+                    String name = trimmed.substring(9).replace("\"", "").trim();
+                    if (!name.isEmpty()) return name;
+                }
+            }
+        }
+        return fallback;
+    }
+
+    private void launchTemplatePicker() {
+        try {
+            Intent intent = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+            intent.putExtra(Intent.EXTRA_MIME_TYPES, new String[]{
+                    XLSX_MIME,
+                    "application/vnd.ms-excel",
+                    "application/octet-stream",
+                    "text/csv",
+                    "text/html",
+            });
+            startActivityForResult(intent, REQ_TEMPLATE);
+        } catch (Exception error) {
+            updateStatus("File picker unavailable: " + error.getMessage());
+        }
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        if (requestCode == REQ_TEMPLATE) {
+            if (resultCode == RESULT_OK && data != null && data.getData() != null) {
+                Uri uri = data.getData();
+                io.execute(() -> {
+                    try {
+                        deliverTemplate(queryName(uri), readUri(uri));
+                    } catch (Exception error) {
+                        updateStatus("Could not read template: " + error.getMessage());
+                    }
+                });
+            }
+            return;
+        }
+        if (requestCode == REQ_FILE_CHOOSER) {
+            Uri[] results = null;
+            if (resultCode == RESULT_OK && data != null) {
+                if (data.getClipData() != null) {
+                    int count = data.getClipData().getItemCount();
+                    results = new Uri[count];
+                    for (int index = 0; index < count; index += 1) {
+                        results[index] = data.getClipData().getItemAt(index).getUri();
+                    }
+                } else if (data.getData() != null) {
+                    results = new Uri[]{data.getData()};
+                }
+            }
+            if (fileChooserCallback != null) {
+                fileChooserCallback.onReceiveValue(results);
+                fileChooserCallback = null;
+            }
+            return;
+        }
+        super.onActivityResult(requestCode, resultCode, data);
+    }
+
+    private byte[] readUri(Uri uri) throws Exception {
+        try (InputStream input = getContentResolver().openInputStream(uri)) {
+            if (input == null) throw new Exception("Cannot open file");
+            return readLimited(input);
+        }
+    }
+
+    private String queryName(Uri uri) {
+        try (Cursor cursor = getContentResolver().query(uri, null, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int index = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME);
+                if (index >= 0) {
+                    String name = cursor.getString(index);
+                    if (name != null && !name.isEmpty()) return name;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return "Flipkart_Template.xlsx";
+    }
+
+    /* ----------------------------------------------------------- brand fill */
+
+    private void requestBrandFill() {
+        pendingBrandFill = true;
+        updateStatus("Waiting for the Flipkart page…");
+        if (browserWebView != null && !browserLoading) runBrandFill();
+    }
+
+    private void runBrandFill() {
+        final WebView web = browserWebView;
+        if (web == null) return;
+        pendingBrandFill = false;
+        String brand = activeBrand == null ? "Generic" : activeBrand;
+        String script = "(function(){var brand=" + JSONObject.quote(brand) + ";"
+                + "var visible=function(el){return el&&el.offsetParent!==null;};"
+                + "var setValue=function(el,v){var proto=el.tagName==='TEXTAREA'?HTMLTextAreaElement.prototype:HTMLInputElement.prototype;"
+                + "var setter=Object.getOwnPropertyDescriptor(proto,'value').set;setter.call(el,v);"
+                + "el.dispatchEvent(new Event('input',{bubbles:true}));el.dispatchEvent(new Event('change',{bubbles:true}));};"
+                + "var inputs=Array.prototype.slice.call(document.querySelectorAll('input,textarea')).filter(visible);"
+                + "var brandInput=inputs.find(function(el){return /brand/i.test([el.id,el.name,el.placeholder,el.getAttribute('aria-label')||''].join(' '));});"
+                + "var filled=false;if(brandInput){setValue(brandInput,brand);filled=true;}"
+                + "var clickText=function(re){var all=Array.prototype.slice.call(document.querySelectorAll('button,a,[role=button]'));"
+                + "var target=all.find(function(el){return visible(el)&&re.test((el.innerText||'').trim());});"
+                + "if(target){target.click();return true;}return false;};"
+                + "var clicked=clickText(/check brand/i)||clickText(/^(continue|next|save)/i);"
+                + "return (filled?'brand-filled':'brand-input-missing')+(clicked?'-clicked':'-no-button');})()";
+        web.evaluateJavascript(script, value -> {
+            String result = value == null ? "" : value;
+            if (result.contains("brand-filled")) {
+                updateStatus("Brand filled" + (result.contains("clicked")
+                        ? " and Continue clicked" : " (tap Continue if needed)"));
+            } else {
+                updateStatus("Brand field not found on this page");
+            }
+        });
+    }
+
+    private void showTemplateOptions() {
+        new AlertDialog.Builder(this)
+                .setTitle("Auto-Fill Excel Template")
+                .setItems(new String[]{
+                        "Wait for Flipkart download (recommended)",
+                        "Pick a downloaded .xlsx template",
+                }, (dialog, which) -> {
+                    if (which == 0) {
+                        updateStatus("Tap Download on Flipkart's Create Your Catalog step.");
+                    } else {
+                        launchTemplatePicker();
+                    }
+                })
+                .show();
+    }
+
+    /* --------------------------------------------------------------- saving */
+
+    private String stripDataPrefix(String value) {
+        String raw = value == null ? "" : value.trim();
+        int comma = raw.indexOf(',');
+        if (raw.startsWith("data:") && comma >= 0) raw = raw.substring(comma + 1);
+        return raw;
+    }
+
+    private String sanitizeFilename(String filename) {
+        String name = filename == null ? "" : filename.trim();
+        if (name.isEmpty()) name = "Flipkart_Filled_Catalog.xlsx";
+        name = name.replaceAll("[^A-Za-z0-9._-]", "_");
+        if (!name.toLowerCase(Locale.ROOT).endsWith(".xlsx")) name += ".xlsx";
+        return name;
+    }
+
+    private Uri saveToDownloads(byte[] data, String filename, String mime) throws Exception {
+        if (Build.VERSION.SDK_INT >= 29) {
+            ContentValues values = new ContentValues();
+            values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
+            values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+            values.put(MediaStore.MediaColumns.RELATIVE_PATH, Environment.DIRECTORY_DOWNLOADS);
+            values.put(MediaStore.MediaColumns.IS_PENDING, 1);
+            Uri uri = getContentResolver().insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, values);
+            if (uri == null) throw new Exception("Could not create the Downloads entry");
+            try (OutputStream output = getContentResolver().openOutputStream(uri)) {
+                if (output == null) throw new Exception("Could not open the Downloads file");
+                output.write(data);
+            }
+            values.clear();
+            values.put(MediaStore.MediaColumns.IS_PENDING, 0);
+            getContentResolver().update(uri, values, null, null);
+            return uri;
+        }
+        File directory = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        if (!directory.exists() && !directory.mkdirs()) throw new Exception("Downloads folder unavailable");
+        File target = new File(directory, filename);
+        try (FileOutputStream output = new FileOutputStream(target)) {
+            output.write(data);
+        }
+        MediaScannerConnection.scanFile(
+                this, new String[]{target.getAbsolutePath()}, new String[]{mime}, null);
+        return Uri.fromFile(target);
+    }
+
+    private void notifyDownload(String uriName, String filename) {
+        try {
+            if (Build.VERSION.SDK_INT >= 33
+                    && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS)
+                    != PackageManager.PERMISSION_GRANTED) {
+                return;
+            }
+            NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+            if (manager == null) return;
+            Notification.Builder builder = Build.VERSION.SDK_INT >= 26
+                    ? new Notification.Builder(this, CHANNEL_ID)
+                    : new Notification.Builder(this);
+            builder.setSmallIcon(android.R.drawable.stat_sys_download_done)
+                    .setContentTitle("Flipkart template filled")
+                    .setContentText(filename + " saved to Downloads")
+                    .setAutoCancel(true);
+            manager.notify((int) (System.currentTimeMillis() % 100000), builder.build());
+        } catch (Exception ignored) {
+        }
+    }
+
+    /* -------------------------------------------------------------- helpers */
+
+    private void updateStatus(String message) {
+        mainHandler.post(() -> {
+            if (browserStatus != null) browserStatus.setText(message);
+        });
+    }
+
+    private int dp(int value) {
+        return (int) (value * getResources().getDisplayMetrics().density);
+    }
+
+    private static final String DOWNLOAD_HOOK_SCRIPT =
+            "(function(){if(window.__listflowHooked){return;}window.__listflowHooked=true;"
+                    + "window.__listflowBlobs={};var create=URL.createObjectURL;"
+                    + "URL.createObjectURL=function(b){var u=create.call(URL,b);"
+                    + "try{window.__listflowBlobs[u]=b;}catch(e){}return u;};"
+                    + "var click=HTMLAnchorElement.prototype.click;"
+                    + "HTMLAnchorElement.prototype.click=function(){"
+                    + "try{var h=this.href||'';var n=this.download||'';"
+                    + "if(n&&h.indexOf('blob:')===0){var b=window.__listflowBlobs[h];if(b){"
+                    + "var fr=new FileReader();fr.onloadend=function(){"
+                    + "var s=String(fr.result||'');var i=s.indexOf(',');"
+                    + "ListFlowDownload.captureBase64(n,i>=0?s.slice(i+1):'');};"
+                    + "fr.readAsDataURL(b);return;}}"
+                    + "if(n&&h.indexOf('data:')===0){var i=h.indexOf(',');"
+                    + "ListFlowDownload.captureBase64(n,i>=0?h.slice(i+1):'');return;}"
+                    + "}catch(e){console.log('listflow anchor hook',e);}"
+                    + "return click.apply(this,arguments);};})();";
 }

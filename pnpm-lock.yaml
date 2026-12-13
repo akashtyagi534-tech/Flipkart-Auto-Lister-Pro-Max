@@ -11,9 +11,6 @@ importers:
       '@capacitor/android':
         specifier: ^6.2.1
         version: 6.2.4(@capacitor/core@6.2.4)
-      '@capacitor/browser':
-        specifier: ^6.0.6
-        version: 6.0.6(@capacitor/core@6.2.4)
       '@capacitor/core':
         specifier: ^6.2.1
         version: 6.2.4
@@ -34,11 +31,6 @@ packages:
     resolution: {integrity: sha512-0rNdEkBMus/Fkx27b1apKaJhZfO/BgUOOLQo0F2ezE3gWIOESbvWw7YHJB6VDnttIPG5e+QRN8QxLWmdGgI9rA==}
     peerDependencies:
       '@capacitor/core': ^6.2.0
-
-  '@capacitor/browser@6.0.6':
-    resolution: {integrity: sha512-VHOPkMR+JqKz2mf5YncnnOWvFdVYFTTLnPW+JRcsP1LobXmA0gtchER35PQ7XXqXU16eeacrehX+XF+rC6wmQw==}
-    peerDependencies:
-      '@capacitor/core': ^6.0.0
 
   '@capacitor/cli@6.2.4':
     resolution: {integrity: sha512-FdGiOT2h1TaxEzJuFy3lBNv2yz13AXoSvnapVyLoJq//gQSS3oCC1VCxTiprcNuXhLyqVRW4CNbH5ejZAqESew==}
@@ -843,10 +835,6 @@ packages:
 snapshots:
 
   '@capacitor/android@6.2.4(@capacitor/core@6.2.4)':
-    dependencies:
-      '@capacitor/core': 6.2.4
-
-  '@capacitor/browser@6.0.6(@capacitor/core@6.2.4)':
     dependencies:
       '@capacitor/core': 6.2.4
 

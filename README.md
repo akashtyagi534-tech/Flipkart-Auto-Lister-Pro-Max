@@ -3,7 +3,7 @@
 Production-ready, zero-stall bulk listing system:
 
 - **`backend/`** — FastAPI + Playwright service for Railway. Real AI studio photography, permanent `.jpg` hosting, 5–500 unique catalogue rows, official Flipkart template mapping and bulk upload.
-- **`src/` + `android/`** — lightweight Capacitor client. Ships with the live Railway URL, auto-connects on launch, falls back to an on-device catalogue generator when the cloud is asleep, and keeps 1-tap Flipkart session sync through a native WebView bridge.
+- **`src/` + `android/`** — lightweight Capacitor client. Ships with the live Railway URL, auto-connects on launch, falls back to an on-device catalogue generator when the cloud is asleep, and embeds one unified Flipkart Seller browser that auto-fills the downloaded Excel template.
 
 ## Architecture
 
@@ -61,9 +61,15 @@ Save the **Brand & seller profile** once (brand, trademark, GST, HSN, country, s
 - **Online:** the backend detects category/colour/fabric, writes SEO copy, hosts photos, expands apparel into S–XXL rows and generates N unique listings with unique SKU, model, title, bullets, description, keywords and four per-listing `.jpg` URLs.
 - **Offline:** `src/local-catalog.js` builds the same 5–500 unique rows, SKUs, model codes, bullets, descriptions, keywords and price ladders on the phone. Photos stay attached in the preview but their public URLs stay blank until the cloud is reachable; `Run server auto-list` regenerates online first so Playwright gets hosted images.
 
-The preview shows every ready row with its SKU, model name, size, MRP, selling price and hosted image links. **🚀 Open Flipkart Bulk Listing** hands the catalogue to the overlay (offline rows travel inside the handoff URL); **Run server auto-list** starts the Playwright job instead.
+The preview shows every ready row with its SKU, model name, size, MRP, selling price and hosted image links. **🚀 Open Flipkart Seller & Auto-Fill** opens the in-app Flipkart browser with a sticky control bar:
 
-The **⚙️** sheet holds the server URL, the AI keys (5 Gemini, OpenRouter, ImgBB, optional Fal.ai) and a **🔐 Sync session** button. `Sync session` opens the native Flipkart login WebView with a desktop UA; **Save & Sync Session to Server** exports cookies through `FlipkartBridge.getFlipkartCookies()` and POSTs them to `/api/flipkart/sync-cookies`.
+- **📋 Auto-Fill Brand / Step** writes your saved brand and clicks Check Brand / Continue.
+- **⚡ Auto-Fill Excel Template** captures Flipkart's `.xlsx` download (https, `blob:` or `data:`) through a native `DownloadListener` + JS hook, fills all N rows, and saves `Flipkart_Filled_Catalog.xlsx` into `Downloads/` with a notification. It can also pick an already-downloaded template from storage.
+- **← Back** returns to the generator.
+
+The desktop overlay handoff is still available when no native bridge exists; **Run server auto-list** starts the Playwright job instead.
+
+The **⚙️** sheet holds the server URL and the AI keys (5 Gemini, OpenRouter, ImgBB, optional Fal.ai). Flipkart login now lives only inside the unified in-app browser; when it closes, cookies are exported through `FlipkartBridge.getFlipkartCookies()` and synced to `/api/flipkart/sync-cookies` for server auto-list.
 
 Keys and the seller profile live only in the device's `localStorage`. Apparel grouping and progress are real server state — the app polls `GET /api/jobs/{job_id}` every 1.5 s and has no simulated timers.
 
@@ -76,6 +82,7 @@ Keys and the seller profile live only in the device's `localStorage`. Apparel gr
 | `GET /api/preview/{catalog_id}` | Stored catalogue, used by the Flipkart overlay handoff |
 | `GET /api/preview/latest` | Most recent catalogue, for overlay sessions that already saved the server URL |
 | `GET /api/images/variant/{catalog_id}/{row}/{slot}.jpg` | Unique per-listing 1200×1200 image variation, rendered deterministically and cached |
+| `POST /api/catalog/{catalog_id}/fill-template` | Upload a blank Flipkart `.xlsx`; returns the filled workbook (optional `rows_json` for offline catalogues) |
 | `POST /api/flipkart/sync-cookies` | `{cookies: [...]}` or `"a=b; c=d"` → Playwright storage state + login verification |
 | `POST /api/jobs/bulk-list` | Starts background job, returns `job_id` |
 | `GET /api/jobs/{job_id}` | Progress, stage logs, studio previews, screenshot URL, filled `.xlsx` URL |
@@ -107,6 +114,7 @@ The fill engine (`tools/overlay/fill.js`) holds all mapping logic, so it is unit
 ```bash
 python3 -m py_compile backend/*.py      # syntax
 python backend/verify_variations.py     # 500-row uniqueness + image variant hashes
+python backend/verify_template_fill.py  # 500 rows into a real template
 pnpm run test:fill && pnpm run test:local
 pnpm run build                          # web bundle
 pnpm exec cap sync android              # native sync (needs Android SDK/Java)

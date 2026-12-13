@@ -1,15 +1,20 @@
 /**
- * ListFlow AI - mobile client (v2.2.0).
+ * ListFlow AI - mobile client (v2.3.0).
  *
  * Zero-config flow: the app ships with the live Railway URL, auto-connects on
  * launch and only exposes the URL inside Settings. If the server is asleep or
  * unreachable, "Generate Smart Listings" still produces rows, SKUs, SEO copy,
- * apparel sizes and price ladders locally, then hands them to the overlay.
+ * apparel sizes and price ladders locally.
+ *
+ * The Android in-app Flipkart browser captures the official template download,
+ * fills it here (server first, SheetJS offline fallback) and hands the finished
+ * workbook back to the native layer to save in Downloads.
  *
  * No fake timers: server jobs are polled from real GET /api/jobs responses.
  */
 
 import { buildLocalCatalog } from './local-catalog.js';
+import { fillWorkbook } from '../tools/overlay/fill.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -494,19 +499,10 @@ function renderPreview(result) {
   $('preview-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
 
-/* --------------------------------------------------------- open flipkart */
-async function openExternal(url) {
-  const capacitor = window.Capacitor;
-  if (capacitor && capacitor.Plugins && capacitor.Plugins.Browser && capacitor.Plugins.Browser.open) {
-    await capacitor.Plugins.Browser.open({ url });
-    return;
-  }
-  window.open(url, '_blank', 'noopener');
-}
+/* ------------------------------------------------- in-app flipkart browser */
+let activeCatalog = null;
 
-$('btn-open-flipkart').addEventListener('click', async () => {
-  if (!state.preview) return;
-  const preview = state.preview;
+function overlayHandoffUrl(preview) {
   const handoff = preview.local
     ? {
         s: baseUrl(),
@@ -524,18 +520,117 @@ $('btn-open-flipkart').addEventListener('click', async () => {
       }
     : { s: baseUrl(), c: preview.catalog_id };
   const packed = encodeURIComponent(JSON.stringify(handoff));
-  const url = `https://seller.flipkart.com/?listflow=${packed}#listflow=${packed}`;
+  return `https://seller.flipkart.com/?listflow=${packed}#listflow=${packed}`;
+}
+
+$('btn-open-flipkart').addEventListener('click', () => {
+  if (!state.preview) return;
+  activeCatalog = state.preview;
+  const bridge = nativeBridge();
+  if (bridge && typeof bridge.openFlipkartSeller === 'function') {
+    try {
+      bridge.openFlipkartSeller(JSON.stringify({
+        catalog_id: activeCatalog.catalog_id,
+        brand: activeCatalog.brand || profileOrDefault().brand || 'Generic',
+        row_count: activeCatalog.rows.length,
+      }));
+      return;
+    } catch (error) {
+      toast(`Could not open the in-app browser: ${error.message}`, 'bad');
+      return;
+    }
+  }
+  // Desktop/web fallback: hand the catalogue to the userscript overlay.
   try {
-    await openExternal(url);
-    toast(
-      preview.local
-        ? 'Flipkart opened. Offline rows will fill; photos upload when cloud is back.'
-        : 'Flipkart opened. The overlay will fill & attach your template.',
-      'ok',
-    );
+    window.open(overlayHandoffUrl(activeCatalog), '_blank', 'noopener');
+    toast('Flipkart opened. The desktop overlay will fill the template.', 'ok');
   } catch (error) {
     toast(`Could not open Flipkart: ${error.message}`, 'bad');
   }
+});
+
+/* ------------------------------------------------- template auto-fill */
+function base64ToBytes(base64) {
+  const raw = String(base64 || '').replace(/^data:[^,]*,/, '');
+  const binary = atob(raw);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) {
+    bytes[index] = binary.charCodeAt(index);
+  }
+  return bytes;
+}
+
+function bytesToBase64(bytes) {
+  let binary = '';
+  const chunk = 0x8000;
+  for (let index = 0; index < bytes.length; index += chunk) {
+    binary += String.fromCharCode.apply(null, bytes.subarray(index, index + chunk));
+  }
+  return btoa(binary);
+}
+
+async function fillTemplateOnServer(bytes, name, catalog) {
+  const form = new FormData();
+  form.append('template', new Blob([bytes]), name || 'Flipkart_Template.xlsx');
+  form.append('rows_json', JSON.stringify(catalog.rows));
+  form.append('filename', name || 'Flipkart_Template.xlsx');
+  const response = await fetch(
+    `${baseUrl()}/api/catalog/${encodeURIComponent(catalog.catalog_id)}/fill-template`,
+    { method: 'POST', body: form },
+  );
+  if (!response.ok) {
+    const detail = await response.text();
+    throw new Error(`Server ${response.status}: ${detail.slice(0, 180)}`);
+  }
+  return response.blob();
+}
+
+function fillTemplateOffline(bytes, name, catalog) {
+  const result = fillWorkbook(bytes.buffer, name || 'Flipkart_Template.xlsx', {
+    rows: catalog.rows,
+    image_urls: catalog.image_urls || [],
+  });
+  return result.file;
+}
+
+async function handleCapturedTemplate(detail) {
+  const catalog = activeCatalog || state.preview;
+  const bridge = nativeBridge();
+  if (!catalog || !detail || !detail.base64) {
+    bridge?.setBrowserStatus?.('❌ No template data received');
+    return;
+  }
+  const name = detail.name || 'Flipkart_Template.xlsx';
+  try {
+    bridge?.setBrowserStatus?.(`Filling ${catalog.rows.length} unique listings…`);
+    const bytes = base64ToBytes(detail.base64);
+    let filled;
+    try {
+      filled = await fillTemplateOnServer(bytes, name, catalog);
+    } catch (serverError) {
+      filled = fillTemplateOffline(bytes, name, catalog);
+      toast('Cloud unavailable — template filled on this phone', '');
+    }
+    const base64 = bytesToBase64(new Uint8Array(await filled.arrayBuffer()));
+    if (bridge && typeof bridge.saveFilledTemplate === 'function') {
+      bridge.saveFilledTemplate(base64, 'Flipkart_Filled_Catalog.xlsx');
+    } else {
+      const url = URL.createObjectURL(filled);
+      const anchor = document.createElement('a');
+      anchor.href = url;
+      anchor.download = 'Flipkart_Filled_Catalog.xlsx';
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(url), 5000);
+    }
+    toast(`Filled ${catalog.rows.length} rows into the Flipkart template`, 'ok');
+  } catch (error) {
+    bridge?.setBrowserStatus?.(`❌ Fill failed: ${error.message}`);
+    toast(`Template fill failed: ${error.message}`, 'bad');
+  }
+}
+
+window.addEventListener('listflow-template-captured', (event) => {
+  void handleCapturedTemplate(event.detail);
 });
 
 /* --------------------------------------------------------- server auto-list */
@@ -667,53 +762,40 @@ $('btn-save-keys').addEventListener('click', () => {
 /* ------------------------------------------------------- flipkart session */
 function nativeBridge() {
   const bridge = window.FlipkartBridge;
-  return bridge && typeof bridge.openFlipkartLogin === 'function' ? bridge : null;
+  if (!bridge) return null;
+  const usable = typeof bridge.openFlipkartSeller === 'function'
+    || typeof bridge.openFlipkartLogin === 'function'
+    || typeof bridge.saveFilledTemplate === 'function';
+  return usable ? bridge : null;
 }
 
 async function pushCookies(payload) {
-  const cookies = typeof payload === 'string' ? JSON.parse(payload) : payload;
-  if (!Array.isArray(cookies) || cookies.length === 0) {
-    toast('No Flipkart cookies found — open Flipkart, log in, then sync again', 'bad');
-    return;
+  let cookies;
+  try {
+    cookies = typeof payload === 'string' ? JSON.parse(payload) : payload;
+  } catch (_) {
+    cookies = null;
   }
-  if (!(await connect())) {
-    toast('Server unreachable — try the session sync again shortly', 'bad');
-    return;
-  }
+  // Closing the browser without logging in is normal: stay quiet.
+  if (!Array.isArray(cookies) || cookies.length === 0) return;
+  if (!(await connect())) return;
   try {
     const result = await api('/api/flipkart/sync-cookies', {
       method: 'POST',
       body: JSON.stringify({ cookies, verify: true }),
       timeout: 150000,
     });
-    toast(
-      result.logged_in
-        ? `Session verified · ${result.cookie_count} cookies synced`
-        : `Cookies saved (${result.cookie_count}) · ${result.message}`,
-      result.logged_in ? 'ok' : '',
-    );
+    if (result.logged_in) {
+      toast(`Flipkart session synced · ${result.cookie_count} cookies`, 'ok');
+    }
     $('health-note').textContent = result.message;
-  } catch (error) {
-    toast(error.message, 'bad');
+  } catch (_) {
+    // Cookie sync is a background convenience; the in-app browser still works.
   }
 }
 
 window.addEventListener('flipkart-cookies-ready', (event) => {
   void pushCookies(event.detail);
-});
-
-$('btn-sync-session').addEventListener('click', () => {
-  const bridge = nativeBridge();
-  if (!bridge) {
-    toast('Open the Android app to use the native Flipkart login and cookie sync.', 'bad');
-    return;
-  }
-  toast('Log in to Flipkart, then tap “Save & Sync Session to Server”');
-  try {
-    bridge.openFlipkartLogin();
-  } catch (error) {
-    toast(`Could not open Flipkart login: ${error.message}`, 'bad');
-  }
 });
 
 /* ------------------------------------------------------------------- boot */
