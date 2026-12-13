@@ -7,6 +7,7 @@ import android.app.Dialog;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
+import android.content.ContentUris;
 import android.content.ContentValues;
 import android.content.Intent;
 import android.content.pm.PackageManager;
@@ -54,6 +55,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
 import java.util.Locale;
 import java.util.concurrent.ExecutorService;
@@ -682,15 +684,27 @@ public class MainActivity extends BridgeActivity {
     }
 
     private String filenameFromDisposition(String disposition, String fallback) {
-        if (disposition != null) {
-            for (String part : disposition.split(";")) {
-                String trimmed = part.trim();
-                if (trimmed.toLowerCase(Locale.ROOT).startsWith("filename=")) {
-                    String name = trimmed.substring(9).replace("\"", "").trim();
-                    if (!name.isEmpty()) return name;
+        if (disposition == null) return fallback;
+        String plain = null;
+        String extended = null;
+        for (String part : disposition.split(";")) {
+            String trimmed = part.trim();
+            String lower = trimmed.toLowerCase(Locale.ROOT);
+            if (lower.startsWith("filename*=")) {
+                String value = trimmed.substring(10).trim();
+                int marker = value.indexOf("''");
+                if (marker >= 0) value = value.substring(marker + 2);
+                try {
+                    extended = URLDecoder.decode(value, "UTF-8");
+                } catch (Exception error) {
+                    extended = value;
                 }
+            } else if (lower.startsWith("filename=")) {
+                plain = trimmed.substring(9).replace("\"", "").trim();
             }
         }
+        if (extended != null && !extended.isEmpty()) return extended;
+        if (plain != null && !plain.isEmpty()) return plain;
         return fallback;
     }
 
@@ -787,13 +801,14 @@ public class MainActivity extends BridgeActivity {
         String script = "(function(){var brand=" + JSONObject.quote(brand) + ";"
                 + "var report=function(m){try{if(window.ListFlowStatus)ListFlowStatus.report(m);}catch(e){}};"
                 + "var visible=function(el){return el&&el.offsetParent!==null&&!el.disabled;};"
+                + "var inputText=function(el){var bits=[el.placeholder||'',el.getAttribute('aria-label')||'',el.id||'',el.name||''];"
+                + "if(el.id){var l=document.querySelector('label[for=\"'+el.id+'\"]');if(l)bits.push(l.innerText||'');}"
+                + "var wrap=el.closest('label');if(wrap)bits.push(wrap.innerText||'');return bits.join(' ');};"
+                + "var isBrandInput=function(el){var t=inputText(el);"
+                + "if(/google\\s*drive|drive\\s*folder|folder\\s*link|catalog\\s*link|paste.*link/i.test(t))return false;"
+                + "return /check\\s*for\\s*the\\s*brand|enter\\s*brand\\s*name|brand\\s*name/i.test(t);};"
                 + "var inputs=Array.prototype.slice.call(document.querySelectorAll('input')).filter(visible);"
-                + "var score=function(el){var attrs=[el.id,el.name,el.placeholder,el.getAttribute('aria-label')||'',el.className||''].join(' ');"
-                + "var s=0;if(/brand/i.test(attrs))s+=6;"
-                + "var parent=el.closest('div,section,form,label');if(parent&&/brand/i.test(parent.innerText||''))s+=3;"
-                + "if((el.type||'text')==='text')s+=1;return s;};"
-                + "var ranked=inputs.map(function(el){return {el:el,score:score(el)};}).sort(function(a,b){return b.score-a.score;});"
-                + "var target=ranked.length&&ranked[0].score>0?ranked[0].el:null;"
+                + "var target=inputs.find(isBrandInput)||null;"
                 + "if(!target){report('Brand input not found on this page');return 'brand-input-missing';}"
                 + "target.focus();"
                 + "var setter=Object.getOwnPropertyDescriptor(window.HTMLInputElement.prototype,'value').set;"
@@ -804,7 +819,8 @@ public class MainActivity extends BridgeActivity {
                 + "report('Brand '+brand+' filled');"
                 + "var buttons=function(){return Array.prototype.slice.call(document.querySelectorAll('button,[role=button],a')).filter(visible);};"
                 + "var check=buttons().find(function(b){return /check\\s*brand/i.test((b.innerText||'').trim());});"
-                + "if(check){check.click();report('Check Brand clicked');}"
+                + "if(!check){report('Brand '+brand+' filled - tap Check Brand');return 'brand-filled';}"
+                + "check.click();report('Check Brand clicked');"
                 + "var tries=0;var timer=setInterval(function(){tries+=1;"
                 + "var cont=buttons().find(function(b){var t=(b.innerText||'').trim();"
                 + "return /^continue/i.test(t)&&!b.disabled&&b.getAttribute('aria-disabled')!=='true';});"
@@ -848,14 +864,34 @@ public class MainActivity extends BridgeActivity {
 
     private String sanitizeFilename(String filename) {
         String name = filename == null ? "" : filename.trim();
-        if (name.isEmpty()) name = "Flipkart_Filled_Catalog.xlsx";
-        name = name.replaceAll("[^A-Za-z0-9._-]", "_");
-        if (!name.toLowerCase(Locale.ROOT).endsWith(".xlsx")) name += ".xlsx";
+        if (name.isEmpty()) name = "Flipkart_Template.xlsx";
+        name = name.replace('\\', '/');
+        int slash = name.lastIndexOf('/');
+        if (slash >= 0) name = name.substring(slash + 1);
+        name = name.replaceAll("[\\p{Cntrl}\"<>|:*?]", "_");
+        if (!name.contains(".")) name += ".xlsx";
         return name;
     }
 
     private Uri saveToDownloads(byte[] data, String filename, String mime) throws Exception {
         if (Build.VERSION.SDK_INT >= 29) {
+            // Overwrite our previous copy: Flipkart rejects "(1)" / "(7)" names.
+            try (Cursor cursor = getContentResolver().query(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    new String[]{MediaStore.MediaColumns._ID},
+                    MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
+                            + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
+                    new String[]{filename, Environment.DIRECTORY_DOWNLOADS + "/"},
+                    null)) {
+                if (cursor != null && cursor.moveToFirst()) {
+                    Uri old = ContentUris.withAppendedId(
+                            MediaStore.Downloads.EXTERNAL_CONTENT_URI, cursor.getLong(0));
+                    try {
+                        getContentResolver().delete(old, null, null);
+                    } catch (Exception ignored) {
+                    }
+                }
+            }
             ContentValues values = new ContentValues();
             values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
             values.put(MediaStore.MediaColumns.MIME_TYPE, mime);

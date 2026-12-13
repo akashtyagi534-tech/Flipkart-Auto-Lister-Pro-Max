@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
-import { fillWorkbook, findHeader, headerKey } from './fill.js';
+import { fillWorkbook, findHeader, headerKey, isBrandFieldText } from './fill.js';
 
 const HEADERS = [
   'Seller SKU ID', 'Product Title', 'Brand', 'MRP', 'Your Selling Price',
@@ -36,6 +36,12 @@ assert.equal(headerKey('Country Of Origin'), 'Country Of Origin');
 assert.equal(headerKey('Colour'), 'Color');
 assert.equal(headerKey('Image URL 4'), 'Other Image URL 4');
 assert.equal(findHeader([['random'], ['more'], HEADERS]), 2);
+
+assert.equal(isBrandFieldText('Check for the Brand you want to sell'), true);
+assert.equal(isBrandFieldText('Enter Brand Name'), true);
+assert.equal(isBrandFieldText('Paste Google drive folder link'), false);
+assert.equal(isBrandFieldText('Catalog Link'), false);
+assert.equal(isBrandFieldText('Brand'), false, 'generic brand labels stay untouched');
 
 const rows = ['S', 'M', 'L', 'XL', 'XXL'].map((size, index) => ({
   'Seller SKU ID': `KUR-AURA-${size}-00${index + 1}`,

@@ -1,5 +1,5 @@
 /**
- * ListFlow AI - mobile client (v2.3.1).
+ * ListFlow AI - mobile client (v2.3.2).
  *
  * Zero-config flow: the app ships with the live Railway URL, auto-connects on
  * launch and only exposes the URL inside Settings. If the server is asleep or
@@ -614,12 +614,13 @@ async function handleCapturedTemplate(detail) {
     }
     const base64 = bytesToBase64(new Uint8Array(await filled.arrayBuffer()));
     if (bridge && typeof bridge.saveFilledTemplate === 'function') {
-      bridge.saveFilledTemplate(base64, 'Flipkart_Filled_Catalog.xlsx');
+      // Keep Flipkart's exact downloaded filename: it rejects renamed templates.
+      bridge.saveFilledTemplate(base64, name);
     } else {
       const url = URL.createObjectURL(filled);
       const anchor = document.createElement('a');
       anchor.href = url;
-      anchor.download = 'Flipkart_Filled_Catalog.xlsx';
+      anchor.download = name;
       anchor.click();
       setTimeout(() => URL.revokeObjectURL(url), 5000);
     }

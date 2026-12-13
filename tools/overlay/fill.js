@@ -77,6 +77,20 @@ function isImageKey(key) {
   return key === 'Main Image URL' || String(key || '').startsWith('Other Image URL');
 }
 
+const BRAND_FIELD_TEXT = /check for the brand|enter brand name|brand name/i;
+const NON_BRAND_FIELD_TEXT = /google drive|drive folder|folder link|catalog link|paste.*link/i;
+
+/**
+ * Strictly decide whether a field's own label/placeholder is the Step-2 brand
+ * input. Catalog link boxes on Step 3 must never receive the brand value.
+ */
+export function isBrandFieldText(value) {
+  const text = normalize(value);
+  if (!text) return false;
+  if (NON_BRAND_FIELD_TEXT.test(text)) return false;
+  return BRAND_FIELD_TEXT.test(text);
+}
+
 export function normalize(value) {
   return String(value || '').toLowerCase().replace(/[^a-z0-9]+/g, ' ').trim();
 }
