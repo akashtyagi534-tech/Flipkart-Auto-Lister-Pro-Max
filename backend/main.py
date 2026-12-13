@@ -264,10 +264,18 @@ def _has_login_session() -> bool:
         return False
 
 
+def _request_base(request: Request) -> str:
+    """Public HTTPS base URL, even behind Railway's TLS-terminating proxy."""
+    base = str(request.base_url).rstrip("/")
+    if base.startswith("http://"):
+        base = "https://" + base[len("http://"):]
+    return base
+
+
 def _public_file(request: Request, filename: str | None) -> str | None:
     if not filename:
         return None
-    return f"{str(request.base_url).rstrip('/')}/files/{filename}"
+    return f"{_request_base(request)}/files/{filename}"
 
 
 def _job_view(job: dict[str, Any], request: Request) -> dict[str, Any]:
@@ -502,7 +510,7 @@ async def preview_generate(body: PreviewRequest, request: Request) -> JSONRespon
     if body.selling_price is not None and body.selling_price > body.base_mrp:
         raise HTTPException(status_code=400, detail="Selling price cannot exceed MRP")
     payload = body.model_dump()
-    payload["public_base_url"] = body.public_base_url or str(request.base_url).rstrip("/")
+    payload["public_base_url"] = body.public_base_url or _request_base(request)
     result = await _preview.build_preview(payload)
     return JSONResponse(result)
 
