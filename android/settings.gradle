@@ -1,5 +1,8 @@
+// Capacitor writes capacitor.settings.gradle with the correct (pnpm/NPM/Yarn)
+// path to the native @capacitor/android library during `cap sync android`.
+apply from: "capacitor.settings.gradle"
+
 include ':app'
-include ':capacitor-android'
-project(':capacitor-android').projectDir = new File('../node_modules/@capacitor/android')
+
 include ':capacitor-cordova-android-plugins'
 project(':capacitor-cordova-android-plugins').projectDir = new File('./capacitor-cordova-android-plugins')
