@@ -36,17 +36,11 @@
 
     <div class="scroll-area">
 
-      <!-- ===================== SERVER ===================== -->
-      <section class="connect-strip">
-        <div class="connect-row">
-          <input id="server-url" type="url" inputmode="url" autocomplete="off"
-                 placeholder="https://your-app.up.railway.app" aria-label="Railway server URL" />
-          <button id="btn-connect" class="btn btn-tonal" type="button">Connect</button>
-        </div>
-        <div class="connect-meta">
-          <span id="conn-badge" class="badge badge-offline">Offline</span>
-          <span id="health-note" class="hint">Enter your server URL to begin</span>
-        </div>
+      <!-- ===================== SERVER STATUS ===================== -->
+      <section class="status-strip" id="status-strip">
+        <span id="conn-badge" class="badge badge-offline">Connecting…</span>
+        <span id="health-note" class="hint">Auto-connecting to ListFlow cloud</span>
+        <button id="btn-status-settings" class="btn btn-link" type="button">Server</button>
       </section>
 
       <!-- ===================== PROFILE ===================== -->
@@ -93,13 +87,6 @@
             <span>Default stock qty</span>
             <input id="p-stock" type="number" min="1" value="100" />
           </label>
-          <label class="field field-wide">
-            <span>Selling price margin % <em>(below MRP)</em></span>
-            <div class="margin-row">
-              <input id="p-margin" type="range" min="5" max="80" step="1" value="35" />
-              <output id="p-margin-value" class="margin-value">35%</output>
-            </div>
-          </label>
           <button id="btn-save-profile" class="btn btn-primary span-2" type="button">Save profile</button>
         </div>
       </section>
@@ -137,12 +124,24 @@
           </label>
           <label class="field">
             <span>MRP (₹)</span>
-            <input id="mrp" type="number" min="1" step="1" value="999" />
+            <input id="mrp" type="number" min="1" step="1" value="1499" />
           </label>
           <label class="field">
+            <span>Selling Price (₹)</span>
+            <input id="selling-price" type="number" min="1" step="1" value="399" />
+          </label>
+          <label class="field field-wide">
             <span>Category hint <em>(optional)</em></span>
             <input id="vertical" type="text" placeholder="Clothing / Home" />
           </label>
+          <div class="field field-wide">
+            <span>Price mode for sizes</span>
+            <div class="segmented" id="price-mode" role="group" aria-label="Price mode">
+              <button class="seg-btn is-active" type="button" data-mode="same">Same Price</button>
+              <button class="seg-btn" type="button" data-mode="ladder">Smart Price Ladder</button>
+            </div>
+            <p class="hint small">Ladder raises each larger size by ~3% of the selling price, never above MRP.</p>
+          </div>
         </div>
         <div id="gen-skeleton" class="skeleton-list" hidden></div>
         <button id="btn-generate" class="btn btn-primary cta" type="button">✨ Generate Smart Listings</button>
@@ -180,10 +179,19 @@
     <div class="sheet" role="dialog" aria-modal="true" aria-label="AI keys">
       <div class="sheet-handle"></div>
       <div class="sheet-head">
-        <h2>AI keys &amp; overlay</h2>
+        <h2>Settings &amp; AI keys</h2>
         <button id="sheet-close" class="icon-btn" type="button" aria-label="Close">✕</button>
       </div>
       <p class="hint">Keys stay in this device only. With no keys, deterministic fallbacks are used.</p>
+
+      <div class="server-box">
+        <label class="field">
+          <span>Railway server URL</span>
+          <input id="server-url" type="url" inputmode="url" autocomplete="off"
+                 placeholder="https://listflow-ai-api-production.up.railway.app" aria-label="Railway server URL" />
+        </label>
+        <button id="btn-connect" class="btn btn-tonal-dark" type="button">Reconnect</button>
+      </div>
 
       <div class="session-box">
         <div>

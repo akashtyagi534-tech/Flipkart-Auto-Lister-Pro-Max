@@ -128,8 +128,12 @@ import { fillWorkbook } from './fill.js';
         const value = params.get('listflow');
         if (!value) continue;
         const data = JSON.parse(value);
-        if (data && data.s && data.c) {
-          return { server: String(data.s).replace(/\/+$/, ''), catalog: String(data.c) };
+        if (data && data.s && (data.c || data.data)) {
+          return {
+            server: String(data.s).replace(/\/+$/, ''),
+            catalog: data.c ? String(data.c) : null,
+            payload: data.data || null,
+          };
         }
       } catch (error) {
         /* try the next source */
@@ -158,7 +162,17 @@ import { fillWorkbook } from './fill.js';
       localStorage.setItem(SERVER_KEY, server);
     } catch (error) { /* private mode */ }
 
-    const endpoint = handoff
+    if (handoff && handoff.payload && Array.isArray(handoff.payload.rows)) {
+      state.catalog = handoff.payload;
+      bar.title = `${state.catalog.brand || ''} ${state.catalog.product_name || ''}`.trim();
+      setStep(1);
+      if (!state.catalog.image_urls || state.catalog.image_urls.length === 0) {
+        showToast('Offline catalogue: image columns stay empty until photos are hosted.', '#f59e0b');
+      }
+      return;
+    }
+
+    const endpoint = handoff && handoff.catalog
       ? `${server}/api/preview/${handoff.catalog}`
       : `${server}/api/preview/latest`;
     try {

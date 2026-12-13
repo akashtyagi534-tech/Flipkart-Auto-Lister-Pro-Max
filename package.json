@@ -1,6 +1,6 @@
 {
   "name": "flipkart-auto-lister-pro-max",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "private": true,
   "type": "module",
   "description": "Thermal-safe Capacitor client for the Railway Flipkart bulk-listing backend",
@@ -9,6 +9,7 @@
     "build": "vite build --config vite.userscript.config.js && vite build",
     "build:overlay": "vite build --config vite.userscript.config.js",
     "test:fill": "node tools/overlay/fill.test.mjs",
+    "test:local": "node src/local-catalog.test.mjs",
     "preview": "vite preview",
     "cap:sync": "cap sync android",
     "cap:open": "cap open android"

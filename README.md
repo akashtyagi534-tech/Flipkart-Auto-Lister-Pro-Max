@@ -3,7 +3,7 @@
 Production-ready, zero-stall bulk listing system:
 
 - **`backend/`** — FastAPI + Playwright service for Railway. Real AI studio photography, permanent `.jpg` hosting, 5–500 unique catalogue rows, official Flipkart template mapping and bulk upload.
-- **`src/` + `android/`** — lightweight Capacitor client. 1-tap Flipkart session sync through a native WebView bridge, live server-progress polling, no DOM auto-clicking and no fake timers on the phone.
+- **`src/` + `android/`** — lightweight Capacitor client. Ships with the live Railway URL, auto-connects on launch, falls back to an on-device catalogue generator when the cloud is asleep, and keeps 1-tap Flipkart session sync through a native WebView bridge.
 
 ## Architecture
 
@@ -33,10 +33,17 @@ Mobile app  ──POST /api/flipkart/sync-cookies──▶  Railway backend
 
 ## Deploy to Railway
 
-1. Create a new Railway service from this repo; Railway detects `backend/Dockerfile` via `backend/railway.json`.
+The production backend is already deployed:
+
+**https://listflow-ai-api-production.up.railway.app** — [`/api/health`](https://listflow-ai-api-production.up.railway.app/api/health) reports Playwright readiness, the preview engine and saved login state. This URL is the built-in default in `src/main.js`, so the app needs no manual connect.
+
+To deploy your own copy:
+
+1. Create a new Railway service from this repo; the root `railway.json` builds `backend/Dockerfile`.
 2. The image is `mcr.microsoft.com/playwright/python:v1.48.0-jammy`, so Chromium and its shared libraries are preinstalled. `$PORT` defaults to `8000`.
 3. Set a persistent volume at `/app/data` if you want storage state, jobs and outputs to survive redeploys.
 4. Open `https://<your-app>/api/health` — it reports Playwright readiness and whether a login session is saved.
+5. Change `DEFAULT_SERVER_URL` in `src/main.js` if you want your own instance preconfigured.
 
 ## Mobile app
 
@@ -47,13 +54,18 @@ pnpm run cap:sync      # copies dist/ into android/ and installs the native brid
 pnpm run cap:open      # open in Android Studio
 ```
 
-Enter the Railway URL at the top and tap **Connect**. Save the **Brand & seller profile** once (brand, trademark, GST, HSN, country, stock, margin) and it collapses into a summary pill for every future listing. Add up to six photos, name the product, then tap **✨ Generate Smart Listings** — the backend detects category/colour/fabric, writes SEO copy, hosts the images and expands apparel into S–XXL variants.
+Launch the app — it auto-connects to the built-in Railway URL and shows **Cloud connected ✓** (or **Offline mode** when the dyno is asleep). The URL box lives inside the **⚙️** sheet; there is nothing to type on first launch.
 
-The preview shows every ready row with its size chip. **🚀 Open Flipkart Bulk Listing** hands the catalogue to the overlay; **Run server auto-list** starts the Playwright job instead.
+Save the **Brand & seller profile** once (brand, trademark, GST, HSN, country, stock) and it collapses into a summary pill for every future listing. Add up to six photos, name the product, enter **MRP (₹)** and **Selling Price (₹)** side by side, then choose **Same Price** or **Smart Price Ladder** for size rows. Tap **✨ Generate Smart Listings**:
 
-The **⚙️** sheet holds the AI keys (5 Gemini, OpenRouter, ImgBB, optional Fal.ai) and a **🔐 Sync session** button. `Sync session` opens the native Flipkart login WebView with a desktop UA; **Save & Sync Session to Server** exports cookies through `FlipkartBridge.getFlipkartCookies()` and POSTs them to `/api/flipkart/sync-cookies`.
+- **Online:** the backend detects category/colour/fabric, writes SEO copy, hosts photos and expands apparel into S–XXL rows.
+- **Offline:** `src/local-catalog.js` builds the same rows, SKUs, bullets, description and price ladder on the phone. Photos are attached in the preview but their public URLs stay blank until the cloud is reachable; `Run server auto-list` regenerates online first so Playwright gets hosted images.
 
-Keys and the seller profile live only in the device's `localStorage`. Apparel grouping, price ladders and progress are real server state — the app polls `GET /api/jobs/{job_id}` every 1.5 s and has no simulated timers.
+The preview shows every ready row with its size chip. **🚀 Open Flipkart Bulk Listing** hands the catalogue to the overlay (offline rows travel inside the handoff URL); **Run server auto-list** starts the Playwright job instead.
+
+The **⚙️** sheet holds the server URL, the AI keys (5 Gemini, OpenRouter, ImgBB, optional Fal.ai) and a **🔐 Sync session** button. `Sync session` opens the native Flipkart login WebView with a desktop UA; **Save & Sync Session to Server** exports cookies through `FlipkartBridge.getFlipkartCookies()` and POSTs them to `/api/flipkart/sync-cookies`.
+
+Keys and the seller profile live only in the device's `localStorage`. Apparel grouping and progress are real server state — the app polls `GET /api/jobs/{job_id}` every 1.5 s and has no simulated timers.
 
 ## API
 
@@ -72,7 +84,7 @@ Keys and the seller profile live only in the device's `localStorage`. Apparel gr
 
 ### Smart listings and public images
 
-`/api/preview/generate` returns `rows` (full Flipkart columns), `display_rows` (preview cards), `sizes`, `group_id`, `image_urls`, and `detected` attributes. Apparel keywords (shirt, kurti, saree, jeans, dress, top, …) expand into S/M/L/XL/XXL rows sharing one `Group ID`, so Flipkart groups them as one product.
+`/api/preview/generate` accepts `base_mrp`, `selling_price` and `price_ladder_mode` (`same` or `ladder`) and returns `rows` (full Flipkart columns), `display_rows` (preview cards), `sizes`, `group_id`, `price_ladder_mode`, `image_urls`, and `detected` attributes. Prices are used exactly as supplied; ladder mode raises each larger size by max(₹10, 3% of selling price) and never exceeds MRP. Apparel keywords (shirt, kurti, saree, jeans, dress, top, …) expand into S/M/L/XL/XXL rows sharing one `Group ID`, so Flipkart groups them as one product.
 
 Photos are uploaded to ImgBB when a key is present, then catbox.moe, then uguu.se. If every external host is unreachable, the backend falls back to its own public `/files/{name}.jpg` URL (`public_base_url`), so the catalogue never ends up with blank image columns.
 

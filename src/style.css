@@ -90,31 +90,27 @@ body {
   align-content: start;
 }
 
-/* ---------- connect strip ---------- */
-.connect-strip {
+/* ---------- server status ---------- */
+.status-strip {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   background: linear-gradient(135deg, #0b1b33, #12305a);
-  border-radius: 18px;
-  padding: 13px;
+  border-radius: 14px;
+  padding: 9px 12px;
   color: #e8f0fb;
-  box-shadow: 0 12px 30px rgba(11, 27, 51, .22);
+  box-shadow: 0 10px 24px rgba(11, 27, 51, .18);
 }
-.connect-row { display: flex; gap: 8px; }
-.connect-row input {
+.status-strip .hint {
   flex: 1;
   min-width: 0;
-  background: rgba(255, 255, 255, .1);
-  border: 1px solid rgba(255, 255, 255, .18);
-  color: #fff;
-  border-radius: 11px;
-  padding: 10px 12px;
-  font: inherit;
-  font-size: 13px;
-  outline: none;
+  margin: 0;
+  color: #a9bdd8;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
-.connect-row input::placeholder { color: #9db3d1; }
-.connect-row input:focus { border-color: #60a5fa; box-shadow: 0 0 0 3px rgba(96, 165, 250, .2); }
-.connect-meta { display: flex; align-items: center; gap: 9px; margin-top: 9px; flex-wrap: wrap; }
-.connect-strip .hint { color: #a9bdd8; }
+.status-strip .btn-link { color: #93c5fd; flex: 0 0 auto; padding: 2px 4px; }
 
 .badge {
   display: inline-flex;
@@ -186,18 +182,43 @@ input, select {
 input:focus, select:focus { border-color: #90b4f8; box-shadow: 0 0 0 3px rgba(37, 99, 235, .1); background: #fff; }
 input::placeholder { color: #9aa9bf; }
 
-.margin-row { display: flex; align-items: center; gap: 12px; }
-input[type="range"] { flex: 1; padding: 0; background: transparent; accent-color: var(--blue); }
-.margin-value {
-  min-width: 48px;
-  text-align: center;
-  font-weight: 800;
-  color: var(--blue);
-  background: #eef4ff;
-  border-radius: 9px;
-  padding: 5px 8px;
-  font-size: 13px;
+.segmented {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 4px;
+  background: #eaf0f9;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 4px;
 }
+.seg-btn {
+  border: 0;
+  border-radius: 9px;
+  background: transparent;
+  color: #51647e;
+  padding: 9px 8px;
+  font: inherit;
+  font-size: 12.5px;
+  font-weight: 750;
+  cursor: pointer;
+  transition: background .15s, color .15s, box-shadow .15s;
+}
+.seg-btn.is-active {
+  background: #fff;
+  color: var(--blue);
+  box-shadow: 0 2px 8px rgba(20, 45, 90, .12);
+}
+
+.server-box {
+  display: grid;
+  gap: 8px;
+  background: var(--surface-2);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: 11px;
+  margin: 10px 0 4px;
+}
+.server-box .btn { width: 100%; }
 
 /* ---------- buttons ---------- */
 .btn {

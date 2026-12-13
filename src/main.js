@@ -1,19 +1,22 @@
 /**
- * ListFlow AI - mobile client.
+ * ListFlow AI - mobile client (v2.0.1).
  *
- * Flow: save profile once -> add photos -> Generate Smart Listings (backend AI
- * detects category/colour/fabric and expands apparel sizes) -> preview rows ->
- * open Flipkart with a catalog handoff for the overlay, or run server auto-list.
+ * Zero-config flow: the app ships with the live Railway URL, auto-connects on
+ * launch and only exposes the URL inside Settings. If the server is asleep or
+ * unreachable, "Generate Smart Listings" still produces rows, SKUs, SEO copy,
+ * apparel sizes and price ladders locally, then hands them to the overlay.
  *
- * All slow work happens on Railway. There are no fake timers or WebView loops.
+ * No fake timers: server jobs are polled from real GET /api/jobs responses.
  */
+
+import { buildLocalCatalog } from './local-catalog.js';
 
 const $ = (id) => document.getElementById(id);
 
 const PREF_KEY = 'listflow-prefs-v2';
+const DEFAULT_SERVER_URL = 'https://listflow-ai-api-production.up.railway.app';
 const MAX_PHOTOS = 6;
 const KEY_FIELDS = ['gemini-1', 'gemini-2', 'gemini-3', 'gemini-4', 'gemini-5', 'openrouter-key', 'imgbb-key', 'fal-key'];
-const PROFILE_FIELDS = ['p-brand', 'p-trademark', 'p-gst', 'p-hsn', 'p-country', 'p-stock', 'p-margin'];
 
 const state = {
   prefs: {},
@@ -21,6 +24,8 @@ const state = {
   preview: null,
   jobId: null,
   poll: null,
+  online: false,
+  priceMode: 'same',
 };
 
 /* ------------------------------------------------------------------ utils */
@@ -30,7 +35,7 @@ function toast(message, kind = '') {
   el.className = `toast${kind ? ` ${kind}` : ''}`;
   el.hidden = false;
   clearTimeout(toast._timer);
-  toast._timer = setTimeout(() => { el.hidden = true; }, 4200);
+  toast._timer = setTimeout(() => { el.hidden = true; }, 4400);
 }
 
 function escapeHtml(value) {
@@ -39,11 +44,15 @@ function escapeHtml(value) {
   })[ch]);
 }
 
+function normaliseUrl(value) {
+  let url = String(value || '').trim();
+  if (!url) return '';
+  if (!/^https?:\/\//i.test(url)) url = `https://${url}`;
+  return url.replace(/\/+$/, '');
+}
+
 function baseUrl() {
-  let value = ($('server-url').value || '').trim();
-  if (!value) return '';
-  if (!/^https?:\/\//i.test(value)) value = `https://${value}`;
-  return value.replace(/\/+$/, '');
+  return normaliseUrl($('server-url').value) || DEFAULT_SERVER_URL;
 }
 
 function loadPrefs() {
@@ -61,7 +70,6 @@ function savePrefs() {
 }
 
 async function api(path, options = {}) {
-  if (!baseUrl()) throw new Error('Connect your Railway server first');
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), options.timeout || 30000);
   try {
@@ -85,32 +93,41 @@ async function api(path, options = {}) {
 
 /* --------------------------------------------------------------- connection */
 function setConnection(online, note) {
+  state.online = online;
   const badge = $('conn-badge');
-  badge.textContent = online ? 'Connected ✓' : 'Offline';
+  badge.textContent = online ? 'Cloud connected ✓' : 'Offline mode';
   badge.className = `badge ${online ? 'badge-online' : 'badge-offline'}`;
   $('health-note').textContent = note;
 }
 
-async function connect() {
-  if (!baseUrl()) {
-    setConnection(false, 'Enter your Railway server URL');
-    return null;
-  }
-  $('health-note').textContent = 'Checking server…';
+async function connect(options = {}) {
+  const { silent = false, timeout = 9000 } = options;
+  if (!silent) $('health-note').textContent = 'Checking ListFlow cloud…';
   try {
-    const health = await api('/api/health', { timeout: 9000 });
-    setConnection(true, `Playwright ${health.playwright_ready ? 'ready' : 'off'} · preview ${health.modules?.catalog_preview ? 'ready' : 'off'}`);
-    state.prefs.serverUrl = $('server-url').value.trim();
+    const health = await api('/api/health', { timeout });
+    setConnection(
+      true,
+      `Playwright ${health.playwright_ready ? 'ready' : 'off'} · v${health.version || '2.0.1'}`,
+    );
+    state.prefs.serverUrl = baseUrl();
     savePrefs();
     return health;
   } catch (error) {
-    setConnection(false, error.message);
+    setConnection(false, 'Cloud asleep — local generator ready');
     return null;
   }
 }
 
-$('btn-connect').addEventListener('click', connect);
-$('server-url').addEventListener('keydown', (event) => { if (event.key === 'Enter') connect(); });
+$('btn-connect').addEventListener('click', async () => {
+  const url = normaliseUrl($('server-url').value);
+  if (url) {
+    state.prefs.serverUrl = url;
+    savePrefs();
+  }
+  const health = await connect();
+  toast(health ? 'Connected to ListFlow cloud' : 'Server unreachable — offline mode is active', health ? 'ok' : 'bad');
+});
+$('server-url').addEventListener('keydown', (event) => { if (event.key === 'Enter') $('btn-connect').click(); });
 
 /* ------------------------------------------------------------------ profile */
 function readProfileForm() {
@@ -121,7 +138,6 @@ function readProfileForm() {
     hsn: $('p-hsn').value.trim(),
     country: $('p-country').value.trim() || 'India',
     stock: Number($('p-stock').value) || 100,
-    margin: Number($('p-margin').value) || 35,
   };
 }
 
@@ -133,8 +149,6 @@ function fillProfileForm(profile) {
   $('p-hsn').value = profile.hsn || '33049900';
   $('p-country').value = profile.country || 'India';
   $('p-stock').value = profile.stock ?? 100;
-  $('p-margin').value = profile.margin ?? 35;
-  $('p-margin-value').textContent = `${$('p-margin').value}%`;
 }
 
 function renderProfile() {
@@ -170,14 +184,10 @@ $('btn-edit-profile').addEventListener('click', () => {
   $('p-brand').focus();
 });
 
-$('p-margin').addEventListener('input', () => {
-  $('p-margin-value').textContent = `${$('p-margin').value}%`;
-});
-
 function profileOrDefault() {
   return state.prefs.profile || {
     brand: '', trademark: 'Registered', gst: 18, hsn: '33049900',
-    country: 'India', stock: 100, margin: 35,
+    country: 'India', stock: 100,
   };
 }
 
@@ -202,8 +212,7 @@ function readPhoto(file) {
       image.onerror = () => resolve(raw || null);
       image.onload = () => {
         try {
-          // Keep uploads small without visible quality loss; the backend crops
-          // every photo to a 1200x1200 studio frame anyway.
+          // Keep uploads small; the backend crops every photo to 1200x1200.
           const scale = Math.min(1, 1400 / Math.max(image.width, image.height));
           const canvas = document.createElement('canvas');
           canvas.width = Math.max(1, Math.round(image.width * scale));
@@ -260,6 +269,23 @@ const dropzone = $('dropzone');
 }));
 dropzone.addEventListener('drop', (event) => addPhotos(event.dataTransfer?.files));
 
+/* ------------------------------------------------------------- price mode */
+function setPriceMode(mode, persist = true) {
+  state.priceMode = mode === 'ladder' ? 'ladder' : 'same';
+  document.querySelectorAll('#price-mode .seg-btn').forEach((button) => {
+    button.classList.toggle('is-active', button.dataset.mode === state.priceMode);
+  });
+  if (persist) {
+    state.prefs.priceMode = state.priceMode;
+    savePrefs();
+  }
+}
+
+$('price-mode').addEventListener('click', (event) => {
+  const button = event.target.closest('.seg-btn');
+  if (button) setPriceMode(button.dataset.mode);
+});
+
 /* ------------------------------------------------------------- generate flow */
 function setSkeleton(visible) {
   const box = $('gen-skeleton');
@@ -278,46 +304,32 @@ function keyValues() {
   };
 }
 
-$('btn-generate').addEventListener('click', async () => {
-  if (!(await connect())) {
-    toast('Connect your Railway server first', 'bad');
-    return;
-  }
-  const productName = $('product-name').value.trim();
-  if (!productName) {
-    toast('Enter a product name', 'bad');
-    $('product-name').focus();
-    return;
-  }
-  if (state.photos.length === 0) {
-    toast('Add at least one product photo', 'bad');
-    return;
-  }
+function readPrices() {
   const mrp = Number($('mrp').value);
-  if (!(mrp > 0)) {
-    toast('MRP must be greater than zero', 'bad');
-    return;
-  }
+  const selling = Number($('selling-price').value);
+  if (!(mrp > 0)) throw new Error('MRP must be greater than zero');
+  if (!(selling > 0)) throw new Error('Selling price must be greater than zero');
+  if (selling > mrp) throw new Error('Selling price cannot be higher than MRP');
+  return { mrp, selling };
+}
 
+function previewPayload() {
   const profile = profileOrDefault();
-  if (!profile.brand) {
-    toast('Save your brand profile first — it is reused for every listing', 'bad');
-    $('profile-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
-    $('p-brand').focus();
-    return;
-  }
   const keys = keyValues();
-  const payload = {
-    product_name: productName,
+  const { mrp, selling } = readPrices();
+  return {
+    product_name: $('product-name').value.trim(),
     brand: profile.brand || '',
     vertical: $('vertical').value.trim(),
     base_mrp: mrp,
-    margin_percent: profile.margin,
+    selling_price: selling,
+    price_ladder_mode: state.priceMode,
     images_base64: state.photos,
     gemini_keys: keys.gemini,
     openrouter_key: keys.openrouter || null,
     imgbb_key: keys.imgbb || null,
     public_base_url: baseUrl(),
+    display_image: state.photos[0] || '',
     seller_defaults: {
       brand: profile.brand || '',
       hsn: profile.hsn,
@@ -328,37 +340,98 @@ $('btn-generate').addEventListener('click', async () => {
       shelf_life: '24 months',
     },
   };
+}
 
-  $('btn-generate').disabled = true;
-  $('gen-status').textContent = 'Hosting photos and generating smart listings…';
-  setSkeleton(true);
-  $('preview-card').hidden = true;
+function validateGeneration() {
+  const productName = $('product-name').value.trim();
+  if (!productName) {
+    toast('Enter a product name', 'bad');
+    $('product-name').focus();
+    return false;
+  }
+  if (state.photos.length === 0) {
+    toast('Add at least one product photo', 'bad');
+    return false;
+  }
+  const profile = profileOrDefault();
+  if (!profile.brand) {
+    toast('Save your brand profile first — it is reused for every listing', 'bad');
+    $('profile-card').scrollIntoView({ behavior: 'smooth', block: 'start' });
+    $('p-brand').focus();
+    return false;
+  }
   try {
-    const result = await api('/api/preview/generate', {
-      method: 'POST',
-      body: JSON.stringify(payload),
-      timeout: 180000,
-    });
-    state.preview = result;
-    renderPreview(result);
-    toast(`Generated ${result.rows.length} listing row${result.rows.length > 1 ? 's' : ''}`, 'ok');
-    $('gen-status').textContent = result.hosting_warning || 'Listings ready. Open Flipkart to fill the template.';
+    readPrices();
   } catch (error) {
     toast(error.message, 'bad');
-    $('gen-status').textContent = 'Generation failed — see toast for details.';
+    return false;
+  }
+  return true;
+}
+
+async function generatePreviewOnline(payload) {
+  return api('/api/preview/generate', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+    timeout: 180000,
+  });
+}
+
+function usePreview(result, source) {
+  state.preview = result;
+  renderPreview(result);
+  const count = result.rows.length;
+  if (source === 'local') {
+    toast(`Offline preview ready · ${count} row${count > 1 ? 's' : ''}`, 'ok');
+    $('gen-status').textContent = result.hosting_warning;
+  } else {
+    toast(`Generated ${count} listing row${count > 1 ? 's' : ''}`, 'ok');
+    $('gen-status').textContent = result.hosting_warning || 'Listings ready. Open Flipkart to fill the template.';
+  }
+}
+
+$('btn-generate').addEventListener('click', async () => {
+  if (!validateGeneration()) return;
+
+  let payload;
+  try {
+    payload = previewPayload();
+  } catch (error) {
+    toast(error.message, 'bad');
+    return;
+  }
+
+  $('btn-generate').disabled = true;
+  setSkeleton(true);
+  $('preview-card').hidden = true;
+  $('gen-status').textContent = 'Hosting photos and generating smart listings…';
+
+  let result = null;
+  try {
+    result = await generatePreviewOnline(payload);
+    setConnection(true, `Playwright ready · v${result.version || '2.0.1'}`);
+  } catch (error) {
+    // Local fallback keeps the app useful while Railway cold-starts or is down.
+    setConnection(false, 'Cloud asleep — local generator ready');
+    result = buildLocalCatalog(payload);
+    $('gen-status').textContent = 'Cloud unreachable — listings generated on this phone.';
   } finally {
     setSkeleton(false);
     $('btn-generate').disabled = false;
   }
+
+  usePreview(result, result.local ? 'local' : 'server');
 });
 
 function renderPreview(result) {
   $('preview-card').hidden = false;
   $('preview-count').textContent = `${result.rows.length} row${result.rows.length > 1 ? 's' : ''}`;
   const detected = result.detected || {};
+  const mode = result.price_ladder_mode === 'ladder' ? 'Smart ladder' : 'Same price';
   $('preview-meta').textContent =
     `${detected.category || 'Catalogue'} · ${detected.color || '—'} · ${detected.fabric || '—'}` +
-    (result.apparel ? ` · Group ${result.group_id}` : '');
+    (result.apparel ? ` · Group ${result.group_id}` : '') +
+    ` · ${mode}${result.local ? ' · Offline' : ''}`;
 
   $('size-chips').innerHTML = (result.sizes || [])
     .map((size) => `<span class="size-chip">${escapeHtml(size)}</span>`)
@@ -389,12 +462,33 @@ async function openExternal(url) {
 
 $('btn-open-flipkart').addEventListener('click', async () => {
   if (!state.preview) return;
-  const handoff = { s: baseUrl(), c: state.preview.catalog_id };
+  const preview = state.preview;
+  const handoff = preview.local
+    ? {
+        s: baseUrl(),
+        data: {
+          catalog_id: preview.catalog_id,
+          product_name: preview.product_name,
+          brand: preview.brand,
+          detected: preview.detected,
+          sizes: preview.sizes,
+          group_id: preview.group_id,
+          image_urls: preview.image_urls || [],
+          rows: preview.rows,
+          price_ladder_mode: preview.price_ladder_mode,
+        },
+      }
+    : { s: baseUrl(), c: preview.catalog_id };
   const packed = encodeURIComponent(JSON.stringify(handoff));
   const url = `https://seller.flipkart.com/?listflow=${packed}#listflow=${packed}`;
   try {
     await openExternal(url);
-    toast('Flipkart opened. The overlay will fill & attach your template.', 'ok');
+    toast(
+      preview.local
+        ? 'Flipkart opened. Offline rows will fill; photos upload when cloud is back.'
+        : 'Flipkart opened. The overlay will fill & attach your template.',
+      'ok',
+    );
   } catch (error) {
     toast(`Could not open Flipkart: ${error.message}`, 'bad');
   }
@@ -403,10 +497,6 @@ $('btn-open-flipkart').addEventListener('click', async () => {
 /* --------------------------------------------------------- server auto-list */
 $('btn-server-list').addEventListener('click', async () => {
   if (!state.preview) return;
-  if (!(await connect())) {
-    toast('Connect your Railway server first', 'bad');
-    return;
-  }
   const profile = profileOrDefault();
   if (!profile.brand) {
     toast('Save your brand profile first — it is reused for every listing', 'bad');
@@ -414,18 +504,36 @@ $('btn-server-list').addEventListener('click', async () => {
     $('p-brand').focus();
     return;
   }
+  if (!state.online && !(await connect())) {
+    toast('Server auto-list needs the cloud. Offline preview still works.', 'bad');
+    return;
+  }
+
+  let preview = state.preview;
+  // A local preview has no public image URLs; regenerate online first so the
+  // Playwright job gets hosted photos.
+  if (preview.local) {
+    try {
+      preview = await generatePreviewOnline(previewPayload());
+      usePreview(preview, 'server');
+    } catch (error) {
+      toast(`Could not host photos: ${error.message}`, 'bad');
+      return;
+    }
+  }
+
   const keys = keyValues();
-  const first = state.preview.rows[0] || {};
+  const first = preview.rows[0] || {};
   const payload = {
-    product_name: $('product-name').value.trim() || state.preview.product_name,
-    brand: profile.brand || state.preview.brand || '',
-    vertical: $('vertical').value.trim() || state.preview.detected?.category || '',
-    base_mrp: Number(first.MRP) || Number($('mrp').value) || 999,
-    base_selling_price: Number(first['Your Selling Price']) || Number($('mrp').value) || 999,
-    price_ladder_mode: 'same',
-    batch_count: Math.max(5, state.preview.rows.length),
+    product_name: $('product-name').value.trim() || preview.product_name,
+    brand: profile.brand || preview.brand || '',
+    vertical: $('vertical').value.trim() || preview.detected?.category || '',
+    base_mrp: Number(first.MRP) || Number($('mrp').value) || 1,
+    base_selling_price: Number(first['Your Selling Price']) || Number($('selling-price').value) || 1,
+    price_ladder_mode: state.priceMode,
+    batch_count: Math.max(5, preview.rows.length),
     image_base64: state.photos[0] || null,
-    image_urls: state.preview.image_urls,
+    image_urls: preview.image_urls,
     gemini_keys: keys.gemini,
     openrouter_key: keys.openrouter || null,
     fal_key: keys.fal || null,
@@ -438,7 +546,7 @@ $('btn-server-list').addEventListener('click', async () => {
       country_of_origin: profile.country,
       stock: profile.stock,
     },
-    catalog_rows: state.preview.rows,
+    catalog_rows: preview.rows,
     mode: 'full',
   };
   try {
@@ -496,6 +604,7 @@ function closeSheet() {
 }
 
 $('btn-settings').addEventListener('click', openSheet);
+$('btn-status-settings').addEventListener('click', openSheet);
 $('sheet-close').addEventListener('click', closeSheet);
 $('settings-sheet').addEventListener('click', (event) => {
   if (event.target === $('settings-sheet')) closeSheet();
@@ -504,6 +613,7 @@ $('settings-sheet').addEventListener('click', (event) => {
 $('btn-save-keys').addEventListener('click', () => {
   const keys = keyValues();
   state.prefs.keys = { ...keys };
+  state.prefs.serverUrl = baseUrl();
   savePrefs();
   toast('AI keys saved on this device', 'ok');
   closeSheet();
@@ -522,7 +632,7 @@ async function pushCookies(payload) {
     return;
   }
   if (!(await connect())) {
-    toast('Connect your Railway server before syncing cookies', 'bad');
+    toast('Server unreachable — try the session sync again shortly', 'bad');
     return;
   }
   try {
@@ -566,10 +676,18 @@ function boot() {
   loadPrefs();
   const prefs = state.prefs;
 
-  if (prefs.serverUrl) $('server-url').value = prefs.serverUrl;
+  const storedServer = normaliseUrl(prefs.serverUrl) || DEFAULT_SERVER_URL;
+  $('server-url').value = storedServer;
+  if (storedServer !== normaliseUrl(prefs.serverUrl)) {
+    prefs.serverUrl = storedServer;
+    savePrefs();
+  }
+
   if (prefs.productName) $('product-name').value = prefs.productName;
   if (prefs.mrp) $('mrp').value = prefs.mrp;
+  if (prefs.sellingPrice) $('selling-price').value = prefs.sellingPrice;
   if (prefs.vertical) $('vertical').value = prefs.vertical;
+  setPriceMode(prefs.priceMode === 'ladder' ? 'ladder' : 'same', false);
 
   fillProfileForm(prefs.profile);
   renderProfile();
@@ -584,16 +702,18 @@ function boot() {
     if ($('fal-key')) $('fal-key').value = prefs.keys.fal || '';
   }
 
-  ['product-name', 'mrp', 'vertical'].forEach((id) => {
+  ['product-name', 'mrp', 'selling-price', 'vertical'].forEach((id) => {
     $(id).addEventListener('change', () => {
       state.prefs.productName = $('product-name').value.trim();
       state.prefs.mrp = $('mrp').value;
+      state.prefs.sellingPrice = $('selling-price').value;
       state.prefs.vertical = $('vertical').value.trim();
       savePrefs();
     });
   });
 
-  if (prefs.serverUrl) connect();
+  // Zero-config: always probe the built-in Railway URL on launch.
+  connect({ silent: true, timeout: 7000 });
 }
 
 boot();

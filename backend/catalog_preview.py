@@ -15,11 +15,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import hashlib
 import io
 import json
 import logging
-import random
 import re
 import time
 import uuid
@@ -369,9 +367,15 @@ def _build_rows(
     defaults = input_data.get("seller_defaults") if isinstance(input_data.get("seller_defaults"), dict) else {}
 
     mrp = round(_number(input_data.get("base_mrp"), 999.0), 2)
-    margin = _number(input_data.get("margin_percent"), 35.0)
-    margin = min(max(margin, 0.0), 90.0)
-    selling = round(max(mrp * (1 - margin / 100.0), 1.0), 2)
+    selling_input = input_data.get("selling_price")
+    if selling_input is not None:
+        selling = min(max(round(_number(selling_input, mrp * 0.65), 2), 1.0), mrp)
+    else:
+        margin = _number(input_data.get("margin_percent"), 35.0)
+        margin = min(max(margin, 0.0), 90.0)
+        selling = round(max(mrp * (1 - margin / 100.0), 1.0), 2)
+    ladder = str(input_data.get("price_ladder_mode") or "same").lower() == "ladder"
+    ladder_step = max(10, int(round(selling * 0.03)))
 
     sizes = SIZE_CHART if detected.get("apparel") else []
     group_id = f"GRP-{catalog_id[:10].upper()}"
@@ -412,10 +416,11 @@ def _build_rows(
         if len(core) > budget:
             core = core[: max(budget, 20)].rstrip(" ,-|")
         title = f"{core}{decor}"
-        rng = random.Random(hashlib.md5(f"{catalog_id}{size}".encode()).hexdigest())
-        micro = rng.uniform(5, 25) if len(variants) > 1 else 0.0
+        micro = 0.0
+        if ladder and len(variants) > 1:
+            micro = min(mrp - selling, index * ladder_step)
         row_selling = round(selling + micro, 2)
-        row_mrp = round(max(mrp + micro, row_selling), 2)
+        row_mrp = mrp
 
         images = [u for u in image_urls if u][:4]
         row = {
@@ -574,6 +579,7 @@ async def build_preview(input_data: dict[str, Any]) -> dict[str, Any]:
             "keywords": rows[0]["Search Keywords"].split(", "),
         },
         "apparel": bool(detected.get("apparel")),
+        "price_ladder_mode": "ladder" if str(input_data.get("price_ladder_mode") or "same").lower() == "ladder" else "same",
         "sizes": sizes,
         "group_id": group_id,
         "image_urls": image_urls,

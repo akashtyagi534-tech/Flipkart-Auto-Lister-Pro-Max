@@ -65,7 +65,7 @@ except Exception as _preview_exc:  # pragma: no cover - defensive bootstrap
     _IMPORT_ERRORS["catalog_preview"] = str(_preview_exc)
     log.warning("Preview module unavailable: %s", _preview_exc)
 
-app = FastAPI(title="Flipkart Auto-Lister Pro Max", version="1.0.0")
+app = FastAPI(title="ListFlow AI - Flipkart Auto Lister", version="2.0.1")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -126,7 +126,9 @@ class PreviewRequest(BaseModel):
     brand: str = ""
     vertical: str = ""
     base_mrp: float = Field(default=999, gt=0)
-    margin_percent: float = 35
+    selling_price: float | None = None
+    price_ladder_mode: str = "same"
+    margin_percent: float | None = None
     images_base64: list[str] = Field(default_factory=list, max_length=6)
     gemini_keys: list[str] = Field(default_factory=list)
     openrouter_key: str | None = None
@@ -421,7 +423,7 @@ app.mount("/files", StaticFiles(directory=str(OUTPUT_DIR)), name="files")
 def root() -> dict[str, Any]:
     return {
         "service": "ListFlow AI - Flipkart Auto-Lister Pro Max",
-        "version": "2.0.0",
+        "version": "2.0.1",
         "docs": "/docs",
     }
 
@@ -430,7 +432,7 @@ def root() -> dict[str, Any]:
 def health() -> dict[str, Any]:
     return {
         "status": "ok",
-        "version": "2.0.0",
+        "version": "2.0.1",
         "playwright_ready": FlipkartBot is not None,
         "login_session_valid": _has_login_session(),
         "modules": {
@@ -480,6 +482,10 @@ async def preview_generate(body: PreviewRequest, request: Request) -> JSONRespon
         raise HTTPException(status_code=503, detail="Preview engine unavailable")
     if not body.images_base64:
         raise HTTPException(status_code=400, detail="Add at least one product photo")
+    if body.price_ladder_mode not in ("same", "ladder"):
+        raise HTTPException(status_code=400, detail="price_ladder_mode must be 'same' or 'ladder'")
+    if body.selling_price is not None and body.selling_price > body.base_mrp:
+        raise HTTPException(status_code=400, detail="Selling price cannot exceed MRP")
     payload = body.model_dump()
     payload["public_base_url"] = body.public_base_url or str(request.base_url).rstrip("/")
     result = await _preview.build_preview(payload)
