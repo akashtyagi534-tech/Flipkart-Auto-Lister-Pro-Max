@@ -183,6 +183,7 @@ public class MainActivity extends BridgeActivity {
                     updateStatus("✅ Filled Excel saved to Downloads! Tap Upload File → Auto-Attach.");
                     Toast.makeText(this, "Filled Excel saved to Downloads", Toast.LENGTH_LONG).show();
                     notifyDownload(saved == null ? safe : saved.getLastPathSegment(), safe);
+                    injectFileIntoFlipkart(base64, safe);
                 });
             } catch (Exception error) {
                 mainHandler.post(() -> updateStatus("Save failed: " + error.getMessage()));
@@ -893,6 +894,45 @@ public class MainActivity extends BridgeActivity {
                 .show();
     }
 
+    /**
+     * Inject the exact filled File into Flipkart's upload input via DataTransfer.
+     * Keeps the locked original filename and shows a visible name-lock badge.
+     */
+    private void injectFileIntoFlipkart(String base64, String filename) {
+        final WebView web = browserWebView;
+        if (web == null) return;
+        String script = "(function(){var b64=" + JSONObject.quote(base64)
+                + ";var name=" + JSONObject.quote(filename) + ";"
+                + "try{if(window.__listflowAttachObserver){window.__listflowAttachObserver.disconnect();window.__listflowAttachObserver=null;}}catch(e){}"
+                + "var bin=atob(b64);var bytes=new Uint8Array(bin.length);"
+                + "for(var i=0;i<bin.length;i++){bytes[i]=bin.charCodeAt(i);}"
+                + "var file=new File([bytes],name,{type:'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'});"
+                + "var attach=function(){var inputs=Array.prototype.slice.call(document.querySelectorAll('input[type=file]'));"
+                + "var input=inputs.find(function(el){return /xls|sheet|excel|octet/i.test(el.accept||'');})"
+                + "||inputs.find(function(el){return el.offsetParent!==null;})||inputs[0];"
+                + "if(!input)return false;"
+                + "try{var dt=new DataTransfer();dt.items.add(file);input.files=dt.files;"
+                + "input.dispatchEvent(new Event('input',{bubbles:true}));"
+                + "input.dispatchEvent(new Event('change',{bubbles:true}));"
+                + "var badge=document.getElementById('listflow-name-lock');"
+                + "if(!badge){badge=document.createElement('div');badge.id='listflow-name-lock';"
+                + "badge.style.cssText='margin:8px 0;padding:8px 12px;border-radius:8px;background:#0f172a;color:#fff;font:600 12px/1.4 sans-serif;border:1px solid #334155;';"
+                + "(input.parentElement||document.body).insertBefore(badge,input);}"
+                + "badge.textContent='🔒 Locked Template Name: '+name;"
+                + "if(window.ListFlowStatus)ListFlowStatus.report('🔒 Locked Template Name: '+name+' · attached');"
+                + "return true;}catch(e){if(window.ListFlowStatus)ListFlowStatus.report('Auto-attach failed: '+e.message);return false;}};"
+                + "if(attach())return 'attached';"
+                + "var observer=new MutationObserver(function(){if(attach()){observer.disconnect();window.__listflowAttachObserver=null;}});"
+                + "window.__listflowAttachObserver=observer;"
+                + "observer.observe(document.documentElement,{childList:true,subtree:true});"
+                + "return 'waiting';})()";
+        web.post(() -> web.evaluateJavascript(script, value -> {
+            boolean attached = value != null && value.contains("attached");
+            updateStatus("🔒 Locked Template Name: " + filename
+                    + (attached ? " · attached" : " · waiting for upload input"));
+        }));
+    }
+
     /* --------------------------------------------------------------- saving */
 
     private String stripDataPrefix(String value) {
@@ -916,8 +956,13 @@ public class MainActivity extends BridgeActivity {
     private void cleanOldTemplateCopies(String filename) {
         if (Build.VERSION.SDK_INT >= 29) {
             String owner = getPackageName();
+            String stem = filename;
+            int dot = filename.lastIndexOf('.');
+            if (dot > 0) stem = filename.substring(0, dot);
             String[] patterns = new String[]{
                     filename,
+                    stem + " (%).xlsx",
+                    stem + "-%.xlsx",
                     "C_%.xlsx",
                     "Flipkart_Filled_Catalog%.xlsx",
             };

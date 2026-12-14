@@ -65,7 +65,7 @@ except Exception as _preview_exc:  # pragma: no cover - defensive bootstrap
     _IMPORT_ERRORS["catalog_preview"] = str(_preview_exc)
     log.warning("Preview module unavailable: %s", _preview_exc)
 
-app = FastAPI(title="ListFlow AI - Flipkart Auto Lister", version="2.3.3")
+app = FastAPI(title="ListFlow AI - Flipkart Auto Lister", version="2.3.4")
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -446,7 +446,7 @@ app.mount("/files", StaticFiles(directory=str(OUTPUT_DIR)), name="files")
 def root() -> dict[str, Any]:
     return {
         "service": "ListFlow AI - Flipkart Auto-Lister Pro Max",
-        "version": "2.3.3",
+        "version": "2.3.4",
         "docs": "/docs",
     }
 
@@ -455,7 +455,7 @@ def root() -> dict[str, Any]:
 def health() -> dict[str, Any]:
     return {
         "status": "ok",
-        "version": "2.3.3",
+        "version": "2.3.4",
         "playwright_ready": FlipkartBot is not None,
         "login_session_valid": _has_login_session(),
         "modules": {

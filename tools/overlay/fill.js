@@ -73,6 +73,23 @@ const HEADER_HINTS = [
   'main image', 'stock', 'hsn', 'description',
 ];
 
+/**
+ * Lock the exact Flipkart template filename.
+ *
+ * Strips download duplicate suffixes (` (1)`, `-1`) and a `filled_` prefix
+ * while keeping every other character of the original name intact.
+ */
+export function lockTemplateFilename(name) {
+  let value = String(name || '').replace(/\\/g, '/').split('/').pop().trim();
+  if (!value) return 'Flipkart_Template.xlsx';
+  value = value.replace(/^filled[_\-\s]*/i, '');
+  value = value.replace(/\s*\(\d+\)(?=\.[A-Za-z0-9]+$)/g, '');
+  value = value.replace(/-\d+(?=\.[A-Za-z0-9]+$)/g, '');
+  value = value.replace(/\s{2,}/g, ' ').trim();
+  if (!/\.[A-Za-z0-9]+$/.test(value)) value += '.xlsx';
+  return value || 'Flipkart_Template.xlsx';
+}
+
 function isImageKey(key) {
   return key === 'Main Image URL' || String(key || '').startsWith('Other Image URL');
 }
@@ -161,7 +178,12 @@ export function pickSheet(workbook) {
  * @returns {{file: File, sheetName: string, headerRow: number, headers: string[], written: number[]}}
  */
 export function fillWorkbook(arrayBuffer, originalName, catalog) {
-  const workbook = XLSX.read(arrayBuffer, { type: 'array', cellStyles: true, cellFormula: true });
+  const workbook = XLSX.read(arrayBuffer, {
+    type: 'array',
+    cellStyles: true,
+    cellFormula: true,
+    bookVBA: true,
+  });
   const sheetName = pickSheet(workbook);
   const sheet = workbook.Sheets[sheetName];
   if (!sheet) throw new Error('Workbook has no sheets');
@@ -239,6 +261,7 @@ export function fillWorkbook(arrayBuffer, originalName, catalog) {
     type: 'array',
     cellStyles: true,
     compression: true,
+    bookVBA: true,
   });
 
   const safeName = /\.xlsx$/i.test(originalName || '')

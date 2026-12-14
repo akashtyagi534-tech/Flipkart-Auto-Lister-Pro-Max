@@ -4,7 +4,7 @@
  */
 import assert from 'node:assert/strict';
 import * as XLSX from 'xlsx';
-import { fillWorkbook, findHeader, headerKey, isBrandFieldText } from './fill.js';
+import { fillWorkbook, findHeader, headerKey, isBrandFieldText, lockTemplateFilename } from './fill.js';
 
 const HEADERS = [
   'Seller SKU ID', 'Product Title', 'Brand', 'MRP', 'Your Selling Price',
@@ -42,6 +42,13 @@ assert.equal(isBrandFieldText('Enter Brand Name'), true);
 assert.equal(isBrandFieldText('Paste Google drive folder link'), false);
 assert.equal(isBrandFieldText('Catalog Link'), false);
 assert.equal(isBrandFieldText('Brand'), false, 'generic brand labels stay untouched');
+
+assert.equal(lockTemplateFilename('catalog_123 (1).xlsx'), 'catalog_123.xlsx');
+assert.equal(lockTemplateFilename('catalog_123 (7).xlsx'), 'catalog_123.xlsx');
+assert.equal(lockTemplateFilename('filled_catalog_123-1.xlsx'), 'catalog_123.xlsx');
+assert.equal(lockTemplateFilename('/storage/emulated/0/Download/C_toner_HP.xlsx'), 'C_toner_HP.xlsx');
+assert.equal(lockTemplateFilename('Flipkart_Template (2).xlsx'), 'Flipkart_Template.xlsx');
+assert.equal(lockTemplateFilename(''), 'Flipkart_Template.xlsx');
 
 const rows = ['S', 'M', 'L', 'XL', 'XXL'].map((size, index) => ({
   'Seller SKU ID': `KUR-AURA-${size}-00${index + 1}`,

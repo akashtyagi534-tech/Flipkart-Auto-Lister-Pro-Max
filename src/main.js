@@ -1,5 +1,5 @@
 /**
- * ListFlow AI - mobile client (v2.3.3).
+ * ListFlow AI - mobile client (v2.3.4).
  *
  * Zero-config flow: the app ships with the live Railway URL, auto-connects on
  * launch and only exposes the URL inside Settings. If the server is asleep or
@@ -14,7 +14,7 @@
  */
 
 import { buildLocalCatalog } from './local-catalog.js';
-import { fillWorkbook } from '../tools/overlay/fill.js';
+import { fillWorkbook, lockTemplateFilename } from '../tools/overlay/fill.js';
 
 const $ = (id) => document.getElementById(id);
 
@@ -502,6 +502,7 @@ function renderPreview(result) {
 
 /* ------------------------------------------------- in-app flipkart browser */
 let activeCatalog = null;
+let exactOriginalTemplateFilename = null;
 
 function overlayHandoffUrl(preview) {
   const handoff = preview.local
@@ -601,7 +602,11 @@ async function handleCapturedTemplate(detail) {
     bridge?.setBrowserStatus?.('❌ No template data received');
     return;
   }
-  const name = detail.name || 'Flipkart_Template.xlsx';
+  const name = lockTemplateFilename(detail.name || 'Flipkart_Template.xlsx');
+  exactOriginalTemplateFilename = name;
+  try {
+    bridge?.setBrowserStatus?.(`🔒 Locked Template Name: ${name}`);
+  } catch (_) { /* status is optional */ }
   try {
     bridge?.setBrowserStatus?.(`Filling ${catalog.rows.length} unique listings…`);
     const bytes = base64ToBytes(detail.base64);
@@ -615,7 +620,7 @@ async function handleCapturedTemplate(detail) {
     const base64 = bytesToBase64(new Uint8Array(await filled.arrayBuffer()));
     if (bridge && typeof bridge.saveFilledTemplate === 'function') {
       // Keep Flipkart's exact downloaded filename: it rejects renamed templates.
-      bridge.saveFilledTemplate(base64, name);
+      bridge.saveFilledTemplate(base64, exactOriginalTemplateFilename || name);
     } else {
       const url = URL.createObjectURL(filled);
       const anchor = document.createElement('a');
