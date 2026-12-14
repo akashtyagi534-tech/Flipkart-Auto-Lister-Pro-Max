@@ -1,5 +1,5 @@
 /**
- * ListFlow AI - mobile client (v2.3.2).
+ * ListFlow AI - mobile client (v2.3.3).
  *
  * Zero-config flow: the app ships with the live Railway URL, auto-connects on
  * launch and only exposes the URL inside Settings. If the server is asleep or

@@ -94,10 +94,13 @@ public class MainActivity extends BridgeActivity {
     private TextView modeToggle;
     private ProgressBar browserProgress;
     private ValueCallback<Uri[]> fileChooserCallback;
+    private Uri lastFilledExcelUri;
     private volatile boolean browserLoading = false;
     private volatile boolean pendingBrandFill = false;
     private boolean desktopMode = true;
     private String activeBrand = "Generic";
+    private volatile Uri lastFilledExcelUri;
+    private volatile String lastFilledExcelName;
     private final ExecutorService io = Executors.newFixedThreadPool(3);
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
 
@@ -174,7 +177,8 @@ public class MainActivity extends BridgeActivity {
                 String safe = sanitizeFilename(filename);
                 Uri saved = saveToDownloads(data, safe, XLSX_MIME);
                 mainHandler.post(() -> {
-                    updateStatus("✅ Filled Excel saved to Downloads! Tap Upload File above.");
+                    if (saved != null) lastFilledExcelUri = saved;
+                    updateStatus("✅ Filled Excel saved to Downloads! Tap Upload File → Auto-Attach.");
                     Toast.makeText(this, "Filled Excel saved to Downloads", Toast.LENGTH_LONG).show();
                     notifyDownload(saved == null ? safe : saved.getLastPathSegment(), safe);
                 });
@@ -346,21 +350,30 @@ public class MainActivity extends BridgeActivity {
                     FileChooserParams params) {
                 if (fileChooserCallback != null) fileChooserCallback.onReceiveValue(null);
                 fileChooserCallback = callback;
-                Intent intent;
-                try {
-                    intent = params.createIntent();
-                } catch (Exception error) {
-                    intent = new Intent(Intent.ACTION_GET_CONTENT);
-                    intent.addCategory(Intent.CATEGORY_OPENABLE);
-                    intent.setType("*/*");
-                }
-                try {
-                    startActivityForResult(intent, REQ_FILE_CHOOSER);
+                final Uri last = lastFilledExcelUri;
+                if (last != null) {
+                    new AlertDialog.Builder(MainActivity.this)
+                            .setTitle("Upload filled template")
+                            .setItems(new String[]{
+                                    "📤 Auto-Attach Last Filled Excel",
+                                    "Choose another file",
+                            }, (dialog, which) -> {
+                                if (which == 0) {
+                                    ValueCallback<Uri[]> pending = fileChooserCallback;
+                                    fileChooserCallback = null;
+                                    if (pending != null) pending.onReceiveValue(new Uri[]{last});
+                                } else if (!launchFileChooser(params)) {
+                                    failFileChooser();
+                                }
+                            })
+                            .setOnCancelListener(dialog -> failFileChooser())
+                            .show();
                     return true;
-                } catch (Exception error) {
-                    fileChooserCallback = null;
-                    return false;
                 }
+                if (!launchFileChooser(params)) {
+                    failFileChooser();
+                }
+                return true;
             }
         });
 
@@ -726,6 +739,29 @@ public class MainActivity extends BridgeActivity {
         }
     }
 
+    private boolean launchFileChooser(WebChromeClient.FileChooserParams params) {
+        Intent intent;
+        try {
+            intent = params.createIntent();
+        } catch (Exception error) {
+            intent = new Intent(Intent.ACTION_GET_CONTENT);
+            intent.addCategory(Intent.CATEGORY_OPENABLE);
+            intent.setType("*/*");
+        }
+        try {
+            startActivityForResult(intent, REQ_FILE_CHOOSER);
+            return true;
+        } catch (Exception error) {
+            return false;
+        }
+    }
+
+    private void failFileChooser() {
+        ValueCallback<Uri[]> pending = fileChooserCallback;
+        fileChooserCallback = null;
+        if (pending != null) pending.onReceiveValue(null);
+    }
+
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         if (requestCode == REQ_TEMPLATE) {
@@ -873,25 +909,57 @@ public class MainActivity extends BridgeActivity {
         return name;
     }
 
-    private Uri saveToDownloads(byte[] data, String filename, String mime) throws Exception {
+    private void cleanOldTemplateCopies(String filename) {
         if (Build.VERSION.SDK_INT >= 29) {
-            // Overwrite our previous copy: Flipkart rejects "(1)" / "(7)" names.
-            try (Cursor cursor = getContentResolver().query(
-                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
-                    new String[]{MediaStore.MediaColumns._ID},
-                    MediaStore.MediaColumns.DISPLAY_NAME + "=? AND "
-                            + MediaStore.MediaColumns.RELATIVE_PATH + "=?",
-                    new String[]{filename, Environment.DIRECTORY_DOWNLOADS + "/"},
-                    null)) {
-                if (cursor != null && cursor.moveToFirst()) {
-                    Uri old = ContentUris.withAppendedId(
-                            MediaStore.Downloads.EXTERNAL_CONTENT_URI, cursor.getLong(0));
-                    try {
-                        getContentResolver().delete(old, null, null);
-                    } catch (Exception ignored) {
+            String owner = getPackageName();
+            String[] patterns = new String[]{
+                    filename,
+                    "C_%.xlsx",
+                    "Flipkart_Filled_Catalog%.xlsx",
+            };
+            for (String pattern : patterns) {
+                boolean exact = pattern.equals(filename);
+                String selection = MediaStore.MediaColumns.RELATIVE_PATH + "=? AND "
+                        + MediaStore.MediaColumns.OWNER_PACKAGE_NAME + "=? AND "
+                        + MediaStore.MediaColumns.DISPLAY_NAME + (exact ? "=?" : " LIKE ?");
+                try (Cursor cursor = getContentResolver().query(
+                        MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                        new String[]{MediaStore.MediaColumns._ID},
+                        selection,
+                        new String[]{Environment.DIRECTORY_DOWNLOADS + "/", owner, pattern},
+                        null)) {
+                    if (cursor == null) continue;
+                    while (cursor.moveToNext()) {
+                        Uri uri = ContentUris.withAppendedId(
+                                MediaStore.Downloads.EXTERNAL_CONTENT_URI, cursor.getLong(0));
+                        try {
+                            getContentResolver().delete(uri, null, null);
+                        } catch (Exception ignored) {
+                        }
                     }
+                } catch (Exception ignored) {
                 }
             }
+            return;
+        }
+        File directory = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS);
+        File[] files = directory.listFiles();
+        if (files == null) return;
+        for (File file : files) {
+            String name = file.getName();
+            if (name.equals(filename)
+                    || (name.startsWith("Flipkart_Filled_Catalog") && name.endsWith(".xlsx"))) {
+                try {
+                    file.delete();
+                } catch (Exception ignored) {
+                }
+            }
+        }
+    }
+
+    private Uri saveToDownloads(byte[] data, String filename, String mime) throws Exception {
+        cleanOldTemplateCopies(filename);
+        if (Build.VERSION.SDK_INT >= 29) {
             ContentValues values = new ContentValues();
             values.put(MediaStore.MediaColumns.DISPLAY_NAME, filename);
             values.put(MediaStore.MediaColumns.MIME_TYPE, mime);
