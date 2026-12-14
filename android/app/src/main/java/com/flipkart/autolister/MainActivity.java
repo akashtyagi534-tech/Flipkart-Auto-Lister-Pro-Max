@@ -94,7 +94,6 @@ public class MainActivity extends BridgeActivity {
     private TextView modeToggle;
     private ProgressBar browserProgress;
     private ValueCallback<Uri[]> fileChooserCallback;
-    private Uri lastFilledExcelUri;
     private volatile boolean browserLoading = false;
     private volatile boolean pendingBrandFill = false;
     private boolean desktopMode = true;
@@ -177,7 +176,10 @@ public class MainActivity extends BridgeActivity {
                 String safe = sanitizeFilename(filename);
                 Uri saved = saveToDownloads(data, safe, XLSX_MIME);
                 mainHandler.post(() -> {
-                    if (saved != null) lastFilledExcelUri = saved;
+                    if (saved != null) {
+                        lastFilledExcelUri = saved;
+                        lastFilledExcelName = safe;
+                    }
                     updateStatus("✅ Filled Excel saved to Downloads! Tap Upload File → Auto-Attach.");
                     Toast.makeText(this, "Filled Excel saved to Downloads", Toast.LENGTH_LONG).show();
                     notifyDownload(saved == null ? safe : saved.getLastPathSegment(), safe);
@@ -352,10 +354,12 @@ public class MainActivity extends BridgeActivity {
                 fileChooserCallback = callback;
                 final Uri last = lastFilledExcelUri;
                 if (last != null) {
+                    final String label = lastFilledExcelName == null
+                            ? "Last Filled Excel" : lastFilledExcelName;
                     new AlertDialog.Builder(MainActivity.this)
                             .setTitle("Upload filled template")
                             .setItems(new String[]{
-                                    "📤 Auto-Attach Last Filled Excel",
+                                    "📤 Auto-Attach " + label,
                                     "Choose another file",
                             }, (dialog, which) -> {
                                 if (which == 0) {
