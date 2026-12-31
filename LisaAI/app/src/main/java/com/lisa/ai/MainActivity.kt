@@ -97,6 +97,7 @@ import com.lisa.ai.motion.LisaMotionRouter
 import com.lisa.ai.motion.LisaMotionState
 import com.lisa.ai.offline.LisaCallController
 import com.lisa.ai.skills.LisaSkillExecutor
+import com.lisa.ai.skills.LisaSkillItem
 import com.lisa.ai.ui.LisaAccessibilityHelpScreen
 import com.lisa.ai.ui.LisaApiKeyOnboardingScreen
 import com.lisa.ai.ui.LisaAvatarMood
@@ -569,9 +570,12 @@ private fun LisaMainShell(
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val messages by viewModel.messages.collectAsStateWithLifecycle()
     val savedApiKey by viewModel.apiKey.collectAsStateWithLifecycle()
+    val skillsManifest by viewModel.skillsManifest.collectAsStateWithLifecycle()
     val activeSkillIds by viewModel.activeSkillIds.collectAsStateWithLifecycle()
     val marketPlugins by viewModel.marketPlugins.collectAsStateWithLifecycle()
     val installedPluginIds by viewModel.installedPluginIds.collectAsStateWithLifecycle()
+    val isSyncingHubs by viewModel.isSyncingHubs.collectAsStateWithLifecycle()
+    val hubSyncMessage by viewModel.hubSyncMessage.collectAsStateWithLifecycle()
     val activePreset = LisaPersonaVoicePresets.resolveForState(
         activeSkillIds = activeSkillIds.toSet(),
         installedPluginIds = installedPluginIds,
@@ -605,6 +609,31 @@ private fun LisaMainShell(
     val wakeModelStatus = remember(context) { LisaWakeModelLoader.inspect(context) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+    val isMarketplaceUnlocked = true // Testing phase: lock hata diya gaya
+
+    fun onOpenMarketplaceFromDrawer(
+        onOpenSheet: () -> Unit,
+        onSyncCatalog: () -> Unit,
+    ) {
+        onSyncCatalog()
+        onOpenSheet()
+    }
+
+    fun openMarketplaceUnlocked() {
+        secondaryRoute = null
+        onOpenMarketplaceFromDrawer(
+            onOpenSheet = { activeSheet = LisaHomeSheet.Skills },
+            onSyncCatalog = {
+                viewModel.syncHubsUnlocked { result ->
+                    Toast.makeText(context, result.statusMessage, Toast.LENGTH_SHORT).show()
+                }
+            },
+        )
+    }
+
+    LaunchedEffect(Unit) {
+        viewModel.syncHubsUnlocked()
+    }
 
     fun openHomeStage() {
         currentDrawerAction = LisaDrawerAction.HOME
@@ -764,6 +793,13 @@ private fun LisaMainShell(
             LisaDrawerAction.PERSONA -> {
                 secondaryRoute = null
                 activeSheet = LisaHomeSheet.Journal
+            }
+            LisaDrawerAction.MARKETPLACE -> {
+                if (isMarketplaceUnlocked) {
+                    openMarketplaceUnlocked()
+                } else {
+                    secondaryRoute = LisaSecondaryRoute.LICENSE
+                }
             }
             LisaDrawerAction.MARKETING -> secondaryRoute = LisaSecondaryRoute.MARKETING
             LisaDrawerAction.ACCESSIBILITY -> secondaryRoute = LisaSecondaryRoute.ACCESSIBILITY
@@ -1246,13 +1282,22 @@ private fun LisaMainShell(
                             fontWeight = FontWeight.SemiBold,
                         )
                         SkillsAndMarketSection(
+                            skills = skillsManifest.skills,
                             activeSkillIds = activeSkillIds,
                             plugins = marketPlugins,
                             installedPluginIds = installedPluginIds,
+                            isSyncing = isSyncingHubs,
+                            syncMessage = hubSyncMessage,
                             onRefresh = {
-                                viewModel.refreshSkills()
-                                viewModel.refreshMarket()
+                                viewModel.syncHubsUnlocked { result ->
+                                    Toast.makeText(
+                                        context,
+                                        result.statusMessage,
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
                             },
+                            onToggleSkill = { skillId -> viewModel.toggleSkill(skillId) },
                             onTogglePlugin = { pluginId -> viewModel.togglePlugin(pluginId) },
                         )
                     }
@@ -1738,19 +1783,23 @@ fun LisaWakeGuardCard(
 
 @Composable
 private fun SkillsAndMarketSection(
+    skills: List<LisaSkillItem>,
     activeSkillIds: List<String>,
     plugins: List<LisaMarketPlugin>,
     installedPluginIds: Set<String>,
+    isSyncing: Boolean,
+    syncMessage: String?,
     onRefresh: () -> Unit,
+    onToggleSkill: (String) -> Unit,
     onTogglePlugin: (String) -> Unit,
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .heightIn(max = 220.dp)
+            .heightIn(max = 360.dp)
             .verticalScroll(rememberScrollState())
             .padding(bottom = 4.dp),
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -1758,29 +1807,84 @@ private fun SkillsAndMarketSection(
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Text(
-                text = "Active skills: ${activeSkillIds.size}",
+                text = "Skills ${skills.size} • Plugins ${plugins.size}",
                 style = MaterialTheme.typography.labelLarge,
             )
             OutlinedButton(
                 onClick = onRefresh,
+                enabled = !isSyncing,
                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
             ) {
-                Text("Refresh")
+                Text(if (isSyncing) "Syncing..." else "Refresh")
             }
         }
-        if (activeSkillIds.isEmpty()) {
+        if (!syncMessage.isNullOrBlank()) {
             Text(
-                text = "No active skills",
+                text = syncMessage,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.primary,
+            )
+        }
+        Text(
+            text = "Marketplace unlocked (testing) • Active skills: ${activeSkillIds.size}/${skills.size}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        if (skills.isEmpty()) {
+            Text(
+                text = "No skills available",
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         } else {
-            Text(
-                text = activeSkillIds.joinToString(", "),
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            skills.forEach { skill ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "${skill.name} v${skill.version}",
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = skill.id,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val summary = skill.summary.ifBlank { skill.promptHint }
+                        if (summary.isNotBlank()) {
+                            Text(
+                                text = summary,
+                                style = MaterialTheme.typography.bodySmall,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                softWrap = true,
+                            )
+                        }
+                    }
+                    Switch(
+                        checked = activeSkillIds.contains(skill.id),
+                        onCheckedChange = { onToggleSkill(skill.id) },
+                    )
+                }
+            }
         }
+        Text(
+            text = "Plugins",
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(top = 4.dp),
+        )
         if (plugins.isEmpty()) {
             Text(
                 text = "No market plugins available",
@@ -1803,6 +1907,13 @@ private fun SkillsAndMarketSection(
                         Text(
                             text = "${plugin.name} v${plugin.version}",
                             style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = plugin.id,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )

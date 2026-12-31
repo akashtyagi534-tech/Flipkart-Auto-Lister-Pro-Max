@@ -232,6 +232,25 @@ class LisaMarketRepository(
         }
     }
 
+    /**
+     * Verifies raw catalog JSON using the existing strict SHA-256 rules and stores
+     * the verified entries in the app-private cache. Returns null when nothing verifies.
+     */
+    fun cacheVerifiedCatalog(raw: String): LisaMarketCatalog? = runCatching {
+        val parsed = parseLisaMarketCatalog(raw)
+        val verified = verifyLisaMarketCatalog(parsed, allowBlankDigests = false)
+        if (parsed.plugins.isEmpty() || verified.plugins.isEmpty()) {
+            null
+        } else {
+            cacheDir.mkdirs()
+            cachedCatalogFile.writeText(
+                serializeLisaMarketCatalog(verified),
+                Charsets.UTF_8,
+            )
+            verified
+        }
+    }.getOrNull()
+
     companion object {
         /**
          * Default raw-GitHub URL for the external `lisa-plugin-market` catalog.

@@ -4,12 +4,18 @@ import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lisa.ai.BuildConfig
+import com.lisa.ai.market.LisaHubSyncBridge
+import com.lisa.ai.market.LisaHubSyncResult
 import com.lisa.ai.market.LisaMarketPlugin
 import com.lisa.ai.market.LisaMarketRepository
 import com.lisa.ai.memory.LisaJournalStore
 import com.lisa.ai.security.LisaApiKeyFlow
+import com.lisa.ai.skills.LisaHubCatalogEntry
+import com.lisa.ai.skills.LisaHubCatalogPrompt
 import com.lisa.ai.skills.LisaSkillDefinition
+import com.lisa.ai.skills.LisaSkillItem
 import com.lisa.ai.skills.LisaSkillPromptBridge
+import com.lisa.ai.skills.LisaSkillsManifest
 import com.lisa.ai.skills.LisaSkillsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -49,14 +55,23 @@ class LisaViewModel(
     )
 
     private val skillsRepository = LisaSkillsRepository(application)
-    private val _activeSkillIds = MutableStateFlow(
-        skillsRepository.loadCachedManifest().skills.filter { it.enabledByDefault }.map { it.id }
-    )
+    private val initialSkillsManifest = skillsRepository.loadCachedManifest()
+    private val _skillsManifest = MutableStateFlow(initialSkillsManifest)
+    val skillsManifest: StateFlow<LisaSkillsManifest> = _skillsManifest.asStateFlow()
+    private val _disabledSkillIds = MutableStateFlow<Set<String>>(emptySet())
+    // Testing phase: every verified hub skill is unlocked/active by default.
+    private val _activeSkillIds = MutableStateFlow(initialSkillsManifest.skills.map { it.id })
     val activeSkillIds: StateFlow<List<String>> = _activeSkillIds.asStateFlow()
 
     private val marketRepository = LisaMarketRepository(application)
     private val _marketPlugins = MutableStateFlow(marketRepository.loadCachedCatalog().plugins)
     val marketPlugins: StateFlow<List<LisaMarketPlugin>> = _marketPlugins.asStateFlow()
+
+    private val _isSyncingHubs = MutableStateFlow(false)
+    val isSyncingHubs: StateFlow<Boolean> = _isSyncingHubs.asStateFlow()
+
+    private val _hubSyncMessage = MutableStateFlow<String?>(null)
+    val hubSyncMessage: StateFlow<String?> = _hubSyncMessage.asStateFlow()
 
     private val journalStore = LisaJournalStore(application)
 
@@ -142,6 +157,8 @@ class LisaViewModel(
                 )
             }
         val activeSkillIdsSnapshot = _activeSkillIds.value
+        val skillsSnapshot = _skillsManifest.value.skills
+        val pluginsSnapshot = _marketPlugins.value
 
         val userMessage = LisaChatMessage(
             id = nextMessageId++,
@@ -156,11 +173,20 @@ class LisaViewModel(
                 val skillGuidance = buildSkillGuidance(
                     userMessage = message,
                     activeSkillIds = activeSkillIdsSnapshot,
+                    allSkills = skillsSnapshot,
                 )
+                val hubCatalogGuidance = LisaHubCatalogPrompt.buildContext(
+                    skills = skillsSnapshot.map { LisaHubCatalogEntry(it.id, it.name) },
+                    plugins = pluginsSnapshot.map { LisaHubCatalogEntry(it.id, it.name) },
+                    userInput = message,
+                )
+                val combinedGuidance = listOf(skillGuidance, hubCatalogGuidance)
+                    .filter { it.isNotBlank() }
+                    .joinToString("\n\n")
                 val contextBlock = LisaContextBridge.buildContextBlock(
                     recentTurns = recentTurns,
                     journalStore = journalStore,
-                    skillGuidance = skillGuidance,
+                    skillGuidance = combinedGuidance,
                 )
                 if (contextBlock.isBlank()) {
                     message
@@ -203,20 +229,49 @@ class LisaViewModel(
         }
     }
 
-    fun refreshSkills() {
+    /**
+     * Unlocked sync for both hubs through [LisaHubSyncBridge]. Payloads are verified by the
+     * existing strict SHA-256 helpers inside the bridge/repositories before caching.
+     */
+    fun syncHubsUnlocked(onResult: (LisaHubSyncResult) -> Unit = {}) {
         viewModelScope.launch {
-            skillsRepository.syncManifest().onSuccess { manifest ->
-                _activeSkillIds.value = manifest.skills.filter { it.enabledByDefault }.map { it.id }
-            }
+            _isSyncingHubs.value = true
+            val result = LisaHubSyncBridge.syncAllUnlocked(
+                onSaveSkillsManifest = { verifiedJson ->
+                    val manifest = skillsRepository.cacheVerifiedManifest(verifiedJson)
+                        ?: error("Verified skills manifest cache failed")
+                    _skillsManifest.value = manifest
+                    recomputeActiveSkills()
+                },
+                onSavePluginCatalog = { verifiedJson ->
+                    val catalog = marketRepository.cacheVerifiedCatalog(verifiedJson)
+                        ?: error("Verified plugin catalog cache failed")
+                    _marketPlugins.value = catalog.plugins
+                },
+            )
+            _isSyncingHubs.value = false
+            _hubSyncMessage.value = result.statusMessage
+            onResult(result)
         }
     }
 
+    fun refreshSkills() {
+        syncHubsUnlocked()
+    }
+
     fun refreshMarket() {
-        viewModelScope.launch {
-            marketRepository.syncCatalog().onSuccess { catalog ->
-                _marketPlugins.value = catalog.plugins
-            }
+        syncHubsUnlocked()
+    }
+
+    fun toggleSkill(skillId: String) {
+        val active = _activeSkillIds.value.contains(skillId)
+        val nextDisabled = if (active) {
+            _disabledSkillIds.value + skillId
+        } else {
+            _disabledSkillIds.value - skillId
         }
+        _disabledSkillIds.value = nextDisabled
+        recomputeActiveSkills()
     }
 
     fun togglePlugin(pluginId: String) {
@@ -225,23 +280,22 @@ class LisaViewModel(
             installed = !_installedPluginIds.value.contains(pluginId)
         )
         _installedPluginIds.value = updated
-        val enabledFromMarket = _marketPlugins.value
-            .filter { updated.contains(it.id) }
-            .flatMap { it.skillIds }
-            .distinct()
-        val baseSkills = skillsRepository.loadCachedManifest().skills
-            .filter { it.enabledByDefault }
+    }
+
+    private fun recomputeActiveSkills() {
+        _activeSkillIds.value = _skillsManifest.value.skills
             .map { it.id }
-        _activeSkillIds.value = (baseSkills + enabledFromMarket).distinct()
+            .filterNot { it in _disabledSkillIds.value }
     }
 
     private fun buildSkillGuidance(
         userMessage: String,
         activeSkillIds: List<String>,
+        allSkills: List<LisaSkillItem>,
     ): String {
         val activeIdSet = activeSkillIds.toSet()
         if (activeIdSet.isEmpty()) return ""
-        val activeDefinitions = skillsRepository.loadCachedManifest().skills
+        val activeDefinitions = allSkills
             .filter { it.id in activeIdSet }
             .map { item ->
                 LisaSkillDefinition(

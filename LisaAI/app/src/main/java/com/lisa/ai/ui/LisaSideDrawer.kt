@@ -59,6 +59,7 @@ enum class LisaDrawerAction(
 
     // KAAM-KAAJ
     MARKETS("Markets", "📈", LisaDrawerSection.WORK),
+    MARKETPLACE("Marketplace", "🛍", LisaDrawerSection.WORK),
     MARKETING("Marketing", "📣", LisaDrawerSection.WORK),
     DOCUMENTS("Documents", "📄", LisaDrawerSection.WORK),
     MERI_PHOTOS("Meri photos", "🖼", LisaDrawerSection.WORK),

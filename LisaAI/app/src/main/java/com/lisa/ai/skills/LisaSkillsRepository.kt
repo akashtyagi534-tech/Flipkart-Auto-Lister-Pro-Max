@@ -202,6 +202,25 @@ class LisaSkillsRepository(
         }
     }
 
+    /**
+     * Verifies raw manifest JSON using the existing strict SHA-256 rules and stores
+     * the verified entries in the app-private cache. Returns null when nothing verifies.
+     */
+    fun cacheVerifiedManifest(raw: String): LisaSkillsManifest? = runCatching {
+        val parsed = parseLisaSkillsManifest(raw)
+        val verified = verifyLisaSkillsManifest(parsed, allowBlankDigests = false)
+        if (parsed.skills.isEmpty() || verified.skills.isEmpty()) {
+            null
+        } else {
+            cacheDir.mkdirs()
+            cachedManifestFile.writeText(
+                serializeLisaSkillsManifest(verified),
+                Charsets.UTF_8,
+            )
+            verified
+        }
+    }.getOrNull()
+
     companion object {
         /**
          * Default raw-GitHub URL for the LisaAI skills hub manifest
