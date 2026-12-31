@@ -1,0 +1,197 @@
+package com.lisa.ai.voice
+
+import android.content.Context
+import android.content.Intent
+import android.os.Bundle
+import android.speech.RecognitionListener
+import android.speech.RecognizerIntent
+import android.speech.SpeechRecognizer
+import android.speech.tts.TextToSpeech
+import android.speech.tts.UtteranceProgressListener
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import java.util.Locale
+import java.util.UUID
+
+sealed interface LisaVoiceEvent {
+    data object ListeningStarted : LisaVoiceEvent
+    data class PartialTranscript(val text: String) : LisaVoiceEvent
+    data class FinalTranscript(val text: String) : LisaVoiceEvent
+    data object SpeakingStarted : LisaVoiceEvent
+    data object SpeakingFinished : LisaVoiceEvent
+    data object Interrupted : LisaVoiceEvent
+    data class Error(val message: String) : LisaVoiceEvent
+}
+
+class LisaVoiceController(
+    private val context: Context,
+    private val onEvent: (LisaVoiceEvent) -> Unit
+) {
+    private val _isSpeaking = MutableStateFlow(false)
+    val isSpeaking: StateFlow<Boolean> = _isSpeaking.asStateFlow()
+
+    private val _isListening = MutableStateFlow(false)
+    val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
+
+    private var speechRecognizer: SpeechRecognizer? = null
+    private var ttsReady = false
+    private var released = false
+    private var pendingPreset: LisaVoicePreset? = null
+
+    private val tts: TextToSpeech by lazy {
+        TextToSpeech(context.applicationContext) { status ->
+            if (!released) {
+                ttsReady = status == TextToSpeech.SUCCESS
+                if (ttsReady) {
+                    tts.language = Locale("hi", "IN")
+                    pendingPreset?.let { LisaPersonaVoicePresets.applyToTts(tts, it) }
+                    tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
+                        override fun onStart(utteranceId: String?) {
+                            _isSpeaking.value = true
+                            onEvent(LisaVoiceEvent.SpeakingStarted)
+                        }
+
+                        override fun onDone(utteranceId: String?) {
+                            _isSpeaking.value = false
+                            onEvent(LisaVoiceEvent.SpeakingFinished)
+                        }
+
+                        @Deprecated("Deprecated in Java")
+                        override fun onError(utteranceId: String?) {
+                            _isSpeaking.value = false
+                            onEvent(LisaVoiceEvent.Error("TTS playback error"))
+                        }
+                    })
+                }
+            }
+        }
+    }
+
+    init {
+        // Materialize the lazy TTS instance so initialization starts before the first reply.
+        tts
+    }
+
+    fun startListening(languageTag: String = "hi-IN") {
+        // Barge-in: agar Lisa bol rahi hai to pehle chup karao
+        bargeIn()
+
+        if (!SpeechRecognizer.isRecognitionAvailable(context)) {
+            onEvent(LisaVoiceEvent.Error("Speech recognizer available nahi hai."))
+            return
+        }
+
+        val recognizer = speechRecognizer ?: SpeechRecognizer.createSpeechRecognizer(context).also {
+            speechRecognizer = it
+        }
+
+        recognizer.setRecognitionListener(object : RecognitionListener {
+            override fun onReadyForSpeech(params: Bundle?) {
+                _isListening.value = true
+                onEvent(LisaVoiceEvent.ListeningStarted)
+            }
+
+            override fun onBeginningOfSpeech() {
+                bargeIn()
+            }
+
+            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onBufferReceived(buffer: ByteArray?) = Unit
+            override fun onEndOfSpeech() {
+                _isListening.value = false
+            }
+
+            override fun onError(error: Int) {
+                _isListening.value = false
+                onEvent(LisaVoiceEvent.Error("STT error code: $error"))
+            }
+
+            override fun onResults(results: Bundle?) {
+                _isListening.value = false
+                val text = results
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    .orEmpty()
+                    .trim()
+                if (text.isNotEmpty()) {
+                    onEvent(LisaVoiceEvent.FinalTranscript(text))
+                }
+            }
+
+            override fun onPartialResults(partialResults: Bundle?) {
+                val text = partialResults
+                    ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                    ?.firstOrNull()
+                    .orEmpty()
+                    .trim()
+                if (text.isNotEmpty()) {
+                    onEvent(LisaVoiceEvent.PartialTranscript(text))
+                }
+            }
+
+            override fun onEvent(eventType: Int, params: Bundle?) = Unit
+        })
+
+        val intent = Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM)
+            putExtra(RecognizerIntent.EXTRA_LANGUAGE, languageTag)
+            putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+        }
+        recognizer.startListening(intent)
+    }
+
+    fun stopListening() {
+        _isListening.value = false
+        speechRecognizer?.stopListening()
+    }
+
+    fun applyPreset(preset: LisaVoicePreset) {
+        pendingPreset = preset
+        if (ttsReady && !released) {
+            LisaPersonaVoicePresets.applyToTts(tts, preset)
+        }
+    }
+
+    fun speak(text: String, languageTag: String = "hi-IN") {
+        val clean = text.trim()
+        if (clean.isEmpty()) return
+        if (!ttsReady) {
+            onEvent(LisaVoiceEvent.Error("TTS abhi ready nahi hai (text fallback active)."))
+            return
+        }
+        pendingPreset?.let { LisaPersonaVoicePresets.applyToTts(tts, it) }
+        tts.language = Locale.forLanguageTag(languageTag)
+        val utteranceId = "lisa_${UUID.randomUUID()}"
+        val params = Bundle().apply {
+            putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
+        }
+        _isSpeaking.value = true
+        tts.speak(clean, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+    }
+
+    fun stopSpeaking() {
+        if (ttsReady && tts.isSpeaking) {
+            tts.stop()
+        }
+        _isSpeaking.value = false
+    }
+
+    fun bargeIn() {
+        val wasSpeaking = _isSpeaking.value || (ttsReady && tts.isSpeaking)
+        stopSpeaking()
+        if (wasSpeaking) {
+            onEvent(LisaVoiceEvent.Interrupted)
+        }
+    }
+
+    fun release() {
+        released = true
+        stopListening()
+        stopSpeaking()
+        speechRecognizer?.destroy()
+        speechRecognizer = null
+        ttsReady = false
+        tts.shutdown()
+    }
+}

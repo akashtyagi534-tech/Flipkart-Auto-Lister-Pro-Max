@@ -1,0 +1,868 @@
+package com.lisa.ai
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.viewModels
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.AssistChip
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lisa.ai.core.LisaChatMessage
+import com.lisa.ai.core.LisaMessageRole
+import com.lisa.ai.core.LisaUiState
+import com.lisa.ai.core.LisaViewModel
+import com.lisa.ai.market.LisaMarketPlugin
+import com.lisa.ai.memory.LisaJournalStore
+import com.lisa.ai.motion.LisaMotionRouter
+import com.lisa.ai.motion.LisaMotionState
+import com.lisa.ai.ui.LisaMotionAvatar
+import com.lisa.ai.voice.LisaPersonaVoicePresets
+import com.lisa.ai.voice.LisaVoiceController
+import com.lisa.ai.voice.LisaVoiceEvent
+import com.lisa.ai.voice.LisaVoicePreset
+import com.lisa.ai.voice.LisaWakeForegroundService
+import kotlinx.coroutines.flow.MutableStateFlow
+
+private val quickChips = listOf(
+    "Gaane" to "Mere mood ke hisab se gaane suggest karo",
+    "Padhai" to "Aaj ka study plan short me banao",
+    "Journal" to "Aaj ka journal note likhne me madad karo",
+    "Mausam" to "Aaj ke mausam ke hisab se kya dhyan rakhna chahiye?",
+    "Yaadein" to "Aaj ki khaas yaad save karne ka summary do"
+)
+
+class MainActivity : ComponentActivity() {
+    private val viewModel: LisaViewModel by viewModels()
+    private val voiceEvent = MutableStateFlow<LisaVoiceEvent?>(null)
+    private val motionState = MutableStateFlow(LisaMotionState())
+    private val selectedPresetId = MutableStateFlow<String?>(null)
+    private lateinit var voiceController: LisaVoiceController
+
+    private val recordAudioPermissionLauncher =
+        registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
+            if (granted) {
+                voiceController.startListening()
+            } else {
+                voiceEvent.value = LisaVoiceEvent.Error(
+                    "Microphone permission denied. Text chat is still available.",
+                )
+            }
+        }
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+
+        voiceController = LisaVoiceController(applicationContext) { event ->
+            runOnUiThread {
+                voiceEvent.value = event
+                if (event is LisaVoiceEvent.FinalTranscript) {
+                    sendUserMessage(event.text)
+                }
+            }
+        }
+        viewModel.onBargeIn = {
+            voiceEvent.value = null
+            voiceController.bargeIn()
+        }
+        viewModel.onReply = { reply ->
+            voiceController.applyPreset(resolveActiveVoicePreset())
+            voiceController.speak(reply)
+        }
+
+        setContent {
+            val isListening by voiceController.isListening.collectAsStateWithLifecycle()
+            val isSpeaking by voiceController.isSpeaking.collectAsStateWithLifecycle()
+            val currentVoiceEvent by voiceEvent.collectAsStateWithLifecycle()
+            val motion by motionState.collectAsStateWithLifecycle()
+            val currentPresetId by selectedPresetId.collectAsStateWithLifecycle()
+
+            MaterialTheme {
+                Surface(modifier = Modifier.fillMaxSize()) {
+                    LisaChatScreen(
+                        viewModel = viewModel,
+                        isListening = isListening,
+                        isSpeaking = isSpeaking,
+                        voiceEvent = currentVoiceEvent,
+                        motionState = motion,
+                        selectedPresetId = currentPresetId,
+                        onSelectVoicePreset = { presetId -> selectedPresetId.value = presetId },
+                        onPreviewVoicePreset = { preset ->
+                            voiceController.applyPreset(preset)
+                            voiceController.speak(preset.promptStyleHint)
+                        },
+                        onMicClick = {
+                            if (isListening) {
+                                voiceEvent.value = null
+                                voiceController.stopListening()
+                            } else {
+                                startVoiceInput()
+                            }
+                        },
+                        onSendMessage = { text -> sendUserMessage(text) },
+                        onVoiceStateChanged = { listening, speaking ->
+                            motionState.value = LisaMotionRouter.resolveCommand(
+                                rawInput = "",
+                                current = motionState.value,
+                                isListening = listening,
+                                isSpeaking = speaking,
+                            )
+                        },
+                        onToggleDance = {
+                            val current = motionState.value
+                            motionState.value = LisaMotionRouter.resolveCommand(
+                                rawInput = if (current.danceEnabled) "stop dance" else "dance",
+                                current = current,
+                                isListening = voiceController.isListening.value,
+                                isSpeaking = voiceController.isSpeaking.value,
+                            )
+                        },
+                    )
+                }
+            }
+        }
+    }
+
+    private fun resolveActiveVoicePreset(): LisaVoicePreset =
+        LisaPersonaVoicePresets.resolveForState(
+            activeSkillIds = viewModel.activeSkillIds.value.toSet(),
+            installedPluginIds = viewModel.installedPluginIds.value,
+            selectedPresetId = selectedPresetId.value,
+        )
+
+    private fun sendUserMessage(text: String) {
+        motionState.value = LisaMotionRouter.resolveCommand(
+            rawInput = text,
+            current = motionState.value,
+            isListening = voiceController.isListening.value,
+            isSpeaking = voiceController.isSpeaking.value,
+        )
+        viewModel.sendMessage(text)
+    }
+
+    private fun startVoiceInput() {
+        voiceEvent.value = null
+        val permissionGranted = ContextCompat.checkSelfPermission(
+            this,
+            Manifest.permission.RECORD_AUDIO,
+        ) == PackageManager.PERMISSION_GRANTED
+        if (permissionGranted) {
+            voiceController.startListening()
+        } else {
+            recordAudioPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+        }
+    }
+
+    override fun onDestroy() {
+        viewModel.onBargeIn = null
+        viewModel.onReply = null
+        if (::voiceController.isInitialized) {
+            voiceController.release()
+        }
+        super.onDestroy()
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LisaChatScreen(
+    viewModel: LisaViewModel,
+    isListening: Boolean,
+    isSpeaking: Boolean,
+    voiceEvent: LisaVoiceEvent?,
+    motionState: LisaMotionState,
+    selectedPresetId: String?,
+    onSelectVoicePreset: (String) -> Unit,
+    onPreviewVoicePreset: (LisaVoicePreset) -> Unit,
+    onMicClick: () -> Unit,
+    onSendMessage: (String) -> Unit,
+    onVoiceStateChanged: (Boolean, Boolean) -> Unit,
+    onToggleDance: () -> Unit,
+) {
+    val uiState by viewModel.uiState.collectAsStateWithLifecycle()
+    val messages by viewModel.messages.collectAsStateWithLifecycle()
+    val savedApiKey by viewModel.apiKey.collectAsStateWithLifecycle()
+    val activeSkillIds by viewModel.activeSkillIds.collectAsStateWithLifecycle()
+    val marketPlugins by viewModel.marketPlugins.collectAsStateWithLifecycle()
+    val installedPluginIds by viewModel.installedPluginIds.collectAsStateWithLifecycle()
+
+    val context = LocalContext.current
+    val journalStore = remember(context) { LisaJournalStore(context.applicationContext) }
+    val activePreset = LisaPersonaVoicePresets.resolveForState(
+        activeSkillIds = activeSkillIds.toSet(),
+        installedPluginIds = installedPluginIds,
+        selectedPresetId = selectedPresetId,
+    )
+
+    var apiKeyDraft by rememberSaveable { mutableStateOf(savedApiKey) }
+    var messageDraft by rememberSaveable { mutableStateOf("") }
+    var showSkillsMarket by rememberSaveable { mutableStateOf(false) }
+    var showApiKeyBox by rememberSaveable { mutableStateOf(false) }
+    var journalNotice by rememberSaveable { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(isListening, isSpeaking) {
+        onVoiceStateChanged(isListening, isSpeaking)
+    }
+
+    val submitMessage = {
+        if (messageDraft.isNotBlank() && uiState != LisaUiState.Thinking) {
+            onSendMessage(messageDraft)
+            messageDraft = ""
+        }
+    }
+
+    val displayStatus = when {
+        isListening -> "Listening..."
+        isSpeaking -> "Speaking..."
+        else -> statusLabel(uiState)
+    }
+    val partialTranscript = (voiceEvent as? LisaVoiceEvent.PartialTranscript)?.text
+    val voiceError = (voiceEvent as? LisaVoiceEvent.Error)?.message
+
+    Scaffold { innerPadding ->
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(innerPadding)
+                .imePadding()
+                .padding(horizontal = 16.dp),
+        ) {
+            Spacer(modifier = Modifier.height(8.dp))
+            LisaMayaTopBarAndGuard(
+                activeSkillIds = activeSkillIds.toSet(),
+                installedPluginIds = installedPluginIds,
+                isListening = isListening,
+                isSpeaking = isSpeaking,
+                onOpenSkillsMarket = { showSkillsMarket = !showSkillsMarket },
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = "Lisa AI",
+                    style = MaterialTheme.typography.headlineSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = displayStatus,
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+            Spacer(modifier = Modifier.height(12.dp))
+
+            FilterChip(
+                selected = showApiKeyBox,
+                onClick = { showApiKeyBox = !showApiKeyBox },
+                label = { Text(if (showApiKeyBox) "Hide API Key" else "API Key") },
+            )
+
+            if (showApiKeyBox) {
+                ApiKeySettings(
+                    apiKey = apiKeyDraft,
+                    hasSavedKey = savedApiKey.isNotBlank(),
+                    onApiKeyChange = { apiKeyDraft = it },
+                    onSave = {
+                        val normalized = apiKeyDraft.trim()
+                        apiKeyDraft = normalized
+                        viewModel.saveApiKey(normalized)
+                    },
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+
+            LisaMotionAvatar(
+                motionState = motionState,
+                onTapAvatar = onMicClick,
+                modifier = Modifier.align(Alignment.CenterHorizontally),
+            )
+            Spacer(modifier = Modifier.height(8.dp))
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                quickChips.forEach { (label, prompt) ->
+                    FilterChip(
+                        selected = false,
+                        onClick = { onSendMessage(prompt) },
+                        label = { Text(label) },
+                    )
+                }
+                FilterChip(
+                    selected = motionState.danceEnabled,
+                    onClick = onToggleDance,
+                    label = { Text(if (motionState.danceEnabled) "Stop Dance" else "Dance") },
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+
+            LisaJournalAndVoiceRow(
+                store = journalStore,
+                activePreset = activePreset,
+                presets = LisaPersonaVoicePresets.allPresets(),
+                draftText = messageDraft,
+                onSelectPreset = onSelectVoicePreset,
+                onPreviewPreset = onPreviewVoicePreset,
+                onSavedNotice = { journalNotice = it },
+            )
+            if (!journalNotice.isNullOrBlank()) {
+                Text(
+                    text = journalNotice.orEmpty(),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+
+            TextButton(
+                onClick = { showSkillsMarket = !showSkillsMarket },
+                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+            ) {
+                Text(
+                    text = if (showSkillsMarket) {
+                        "Hide Skills & Market"
+                    } else {
+                        "Skills & Market (${activeSkillIds.size} active)"
+                    },
+                )
+            }
+            if (showSkillsMarket) {
+                SkillsAndMarketSection(
+                    activeSkillIds = activeSkillIds,
+                    plugins = marketPlugins,
+                    installedPluginIds = installedPluginIds,
+                    onRefresh = {
+                        viewModel.refreshSkills()
+                        viewModel.refreshMarket()
+                    },
+                    onTogglePlugin = { pluginId -> viewModel.togglePlugin(pluginId) },
+                )
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+
+            if (messages.isEmpty()) {
+                Column(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    verticalArrangement = Arrangement.Center,
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = "Add your Gemini API key, then start chatting.",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    contentPadding = PaddingValues(vertical = 8.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    items(items = messages, key = { it.id }) { message ->
+                        ChatBubble(message = message)
+                    }
+                }
+            }
+
+            if (!partialTranscript.isNullOrBlank()) {
+                Text(
+                    text = partialTranscript,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                )
+            }
+            if (voiceError != null) {
+                Text(
+                    text = voiceError,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                )
+            }
+
+            val error = uiState as? LisaUiState.Error
+            if (error != null) {
+                Text(
+                    text = error.message,
+                    color = MaterialTheme.colorScheme.error,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
+                )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedTextField(
+                    value = messageDraft,
+                    onValueChange = { messageDraft = it },
+                    modifier = Modifier.weight(1f),
+                    placeholder = { Text("Type a message...") },
+                    maxLines = 4,
+                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
+                    keyboardActions = KeyboardActions(onSend = { submitMessage() }),
+                )
+                OutlinedButton(onClick = onMicClick) {
+                    Text(if (isListening) "Stop" else "Mic")
+                }
+                Button(
+                    onClick = { submitMessage() },
+                    enabled = messageDraft.isNotBlank() && uiState != LisaUiState.Thinking,
+                ) {
+                    Text("Send")
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ApiKeySettings(
+    apiKey: String,
+    hasSavedKey: Boolean,
+    onApiKeyChange: (String) -> Unit,
+    onSave: () -> Unit,
+) {
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Text(
+            text = "Gemini API key",
+            style = MaterialTheme.typography.titleSmall,
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = apiKey,
+                onValueChange = onApiKeyChange,
+                modifier = Modifier.weight(1f),
+                placeholder = { Text("Paste API key") },
+                singleLine = true,
+                visualTransformation = PasswordVisualTransformation(),
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+            )
+            Button(onClick = onSave) {
+                Text("Save")
+            }
+        }
+        Text(
+            text = if (hasSavedKey) {
+                "API key saved on this device."
+            } else {
+                "Your key is stored only on this device."
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun LisaJournalAndVoiceRow(
+    store: com.lisa.ai.memory.LisaJournalStore,
+    activePreset: com.lisa.ai.voice.LisaVoicePreset,
+    presets: List<com.lisa.ai.voice.LisaVoicePreset>,
+    draftText: String,
+    onSelectPreset: (String) -> Unit,
+    onPreviewPreset: (com.lisa.ai.voice.LisaVoicePreset) -> Unit,
+    onSavedNotice: (String) -> Unit,
+) {
+    var recent by remember { mutableStateOf(store.listEntries(limit = 3)) }
+
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            presets.forEach { preset ->
+                FilterChip(
+                    selected = preset.id == activePreset.id,
+                    onClick = { onSelectPreset(preset.id) },
+                    label = { Text(preset.label) },
+                )
+            }
+            TextButton(onClick = { onPreviewPreset(activePreset) }) {
+                Text("Preview")
+            }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    val saved = store.saveEntry("Journal", draftText.ifBlank { "Aaj ka quick check-in" })
+                    if (saved != null) {
+                        recent = store.listEntries(limit = 3)
+                        onSavedNotice("Journal saved")
+                    }
+                }
+            ) { Text("Save Journal") }
+
+            OutlinedButton(
+                onClick = {
+                    val saved = store.saveEntry("Yaadein", draftText.ifBlank { "Khaas yaad" })
+                    if (saved != null) {
+                        recent = store.listEntries(limit = 3)
+                        onSavedNotice("Yaad saved")
+                    }
+                }
+            ) { Text("Save Yaad") }
+        }
+        recent.forEach { item ->
+            Text(
+                text = "[${item.category}] ${item.text}",
+                style = MaterialTheme.typography.bodySmall,
+                maxLines = 1,
+            )
+        }
+    }
+}
+
+@Composable
+fun LisaMayaTopBarAndGuard(
+    activeSkillIds: Set<String>,
+    installedPluginIds: Set<String>,
+    isListening: Boolean,
+    isSpeaking: Boolean,
+    onOpenSkillsMarket: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var wakeGuardEnabled by rememberSaveable {
+        mutableStateOf(LisaWakeForegroundService.isEnabled(context))
+    }
+    var guardNotice by rememberSaveable {
+        mutableStateOf(
+            if (LisaWakeForegroundService.isEnabled(context)) {
+                "Wake Guard ON (foreground mic active)."
+            } else {
+                "Tap mic anytime if background wake is off."
+            }
+        )
+    }
+
+    val notificationPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { _ ->
+        LisaWakeForegroundService.safeSetEnabled(context, true)
+        wakeGuardEnabled = true
+        guardNotice = "Wake Guard ON (tap mic anytime as fallback)."
+    }
+
+    val micPermissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission(),
+    ) { granted ->
+        if (granted) {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                ContextCompat.checkSelfPermission(
+                    context,
+                    Manifest.permission.POST_NOTIFICATIONS,
+                ) != PackageManager.PERMISSION_GRANTED
+            ) {
+                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+            } else {
+                LisaWakeForegroundService.safeSetEnabled(context, true)
+                wakeGuardEnabled = true
+                guardNotice = "Wake Guard ON (foreground mic active)."
+            }
+        } else {
+            wakeGuardEnabled = false
+            LisaWakeForegroundService.safeSetEnabled(context, false)
+            guardNotice = "Mic permission denied — using tap-to-talk fallback."
+        }
+    }
+
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                val synced = LisaWakeForegroundService.isEnabled(context)
+                wakeGuardEnabled = synced
+                guardNotice = if (synced) {
+                    "Wake Guard ON (foreground mic active)."
+                } else {
+                    "Tap mic anytime if background wake is off."
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+
+    val activePersonaLabel = when {
+        installedPluginIds.contains("pack-hinglish-voice") -> "Persona: Lisa (Hinglish)"
+        activeSkillIds.contains("hinglish-companion") -> "Persona: Lisa (Skill)"
+        else -> "Persona: Lisa Base"
+    }
+    val statusLabel = when {
+        isSpeaking -> "Bol rahi hai (tap to barge-in)"
+        isListening -> "Sun rahi hai..."
+        else -> "Ready"
+    }
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+        modifier = modifier.fillMaxWidth(),
+    ) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Lisa • $statusLabel",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    AssistChip(
+                        onClick = onOpenSkillsMarket,
+                        label = { Text("$activePersonaLabel • ${activeSkillIds.size} skills") },
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text("Wake", style = MaterialTheme.typography.labelMedium)
+                    Switch(
+                        checked = wakeGuardEnabled,
+                        onCheckedChange = { wantEnable ->
+                            if (!wantEnable) {
+                                wakeGuardEnabled = false
+                                LisaWakeForegroundService.safeSetEnabled(context, false)
+                                guardNotice = "Wake Guard OFF — tap-to-talk ready."
+                                return@Switch
+                            }
+                            val hasMic = ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.RECORD_AUDIO,
+                            ) == PackageManager.PERMISSION_GRANTED
+                            if (!hasMic) {
+                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                                return@Switch
+                            }
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                                ContextCompat.checkSelfPermission(
+                                    context,
+                                    Manifest.permission.POST_NOTIFICATIONS,
+                                ) != PackageManager.PERMISSION_GRANTED
+                            ) {
+                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                            } else {
+                                LisaWakeForegroundService.safeSetEnabled(context, true)
+                                wakeGuardEnabled = true
+                                guardNotice = "Wake Guard ON (foreground mic active)."
+                            }
+                        },
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.height(4.dp))
+            Text(
+                text = guardNotice,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SkillsAndMarketSection(
+    activeSkillIds: List<String>,
+    plugins: List<LisaMarketPlugin>,
+    installedPluginIds: Set<String>,
+    onRefresh: () -> Unit,
+    onTogglePlugin: (String) -> Unit,
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .heightIn(max = 220.dp)
+            .verticalScroll(rememberScrollState())
+            .padding(bottom = 4.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = "Active skills: ${activeSkillIds.size}",
+                style = MaterialTheme.typography.labelLarge,
+            )
+            OutlinedButton(
+                onClick = onRefresh,
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+            ) {
+                Text("Refresh")
+            }
+        }
+        if (activeSkillIds.isEmpty()) {
+            Text(
+                text = "No active skills",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            Text(
+                text = activeSkillIds.joinToString(", "),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        if (plugins.isEmpty()) {
+            Text(
+                text = "No market plugins available",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            plugins.forEach { plugin ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = "${plugin.name} v${plugin.version}",
+                            style = MaterialTheme.typography.bodyMedium,
+                        )
+                        val summary = plugin.summary.ifBlank { plugin.category }
+                        Text(
+                            text = if (plugin.verified) summary else "$summary (unverified)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Switch(
+                        checked = installedPluginIds.contains(plugin.id),
+                        onCheckedChange = { onTogglePlugin(plugin.id) },
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChatBubble(message: LisaChatMessage) {
+    val isUser = message.role == LisaMessageRole.User
+    Row(
+        modifier = Modifier.fillMaxWidth(),
+        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+    ) {
+        Surface(
+            modifier = Modifier.widthIn(max = 300.dp),
+            shape = RoundedCornerShape(
+                topStart = 16.dp,
+                topEnd = 16.dp,
+                bottomStart = if (isUser) 16.dp else 4.dp,
+                bottomEnd = if (isUser) 4.dp else 16.dp,
+            ),
+            color = if (isUser) {
+                MaterialTheme.colorScheme.primaryContainer
+            } else {
+                MaterialTheme.colorScheme.surfaceVariant
+            },
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = message.text,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+                if (!isUser && message.usedFallback) {
+                    Text(
+                        text = "Fallback reply",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun statusLabel(state: LisaUiState): String = when (state) {
+    LisaUiState.Idle -> "Ready"
+    LisaUiState.Listening -> "Listening"
+    LisaUiState.Thinking -> "Thinking..."
+    LisaUiState.Speaking -> "Speaking..."
+    is LisaUiState.Error -> "Error"
+}
