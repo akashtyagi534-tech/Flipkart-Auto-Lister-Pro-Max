@@ -10,13 +10,16 @@ import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
 import android.speech.SpeechRecognizer
+import android.widget.Toast
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,11 +32,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -43,17 +46,17 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
-import androidx.compose.material3.rememberDrawerState
-import androidx.compose.material3.rememberModalBottomSheetState
-import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberDrawerState
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -61,12 +64,16 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -85,20 +92,43 @@ import com.lisa.ai.motion.LisaMotionRouter
 import com.lisa.ai.motion.LisaMotionState
 import com.lisa.ai.offline.LisaCallController
 import com.lisa.ai.skills.LisaSkillExecutor
+import com.lisa.ai.ui.LisaAccessibilityHelpScreen
+import com.lisa.ai.ui.LisaApiKeyOnboardingScreen
 import com.lisa.ai.ui.LisaAvatarMood
 import com.lisa.ai.ui.LisaAvatarMoodBridge
 import com.lisa.ai.ui.LisaBottomTab
+import com.lisa.ai.ui.LisaChatBubble
+import com.lisa.ai.ui.LisaChatTabContent
+import com.lisa.ai.ui.LisaCorePermissionsScreen
 import com.lisa.ai.ui.LisaDrawerAction
 import com.lisa.ai.ui.LisaDrawerActionRouter
 import com.lisa.ai.ui.LisaDrawerOutcome
-import com.lisa.ai.ui.LisaMotionAvatar
+import com.lisa.ai.ui.LisaHomeStage
+import com.lisa.ai.ui.LisaHomeTopBar
+import com.lisa.ai.ui.LisaInfoScreen
+import com.lisa.ai.ui.LisaLightBackground
+import com.lisa.ai.ui.LisaLicenseModal
+import com.lisa.ai.ui.LisaLicenseStore
+import com.lisa.ai.ui.LisaLockedFeatureScreen
 import com.lisa.ai.ui.LisaOnboardingPermissions
-import com.lisa.ai.ui.LisaPermissionWizardCard
+import com.lisa.ai.ui.LisaOnboardingStage
+import com.lisa.ai.ui.LisaOnboardingStore
+import com.lisa.ai.ui.LisaPalette
 import com.lisa.ai.ui.LisaQuickActionItem
-import com.lisa.ai.ui.LisaQuickStatusStrip
+import com.lisa.ai.ui.LisaScreenHeader
 import com.lisa.ai.ui.LisaSideDrawerContent
-import com.lisa.ai.ui.LisaTextFormatter
+import com.lisa.ai.ui.LisaSplashOnboardingScreen
+import com.lisa.ai.ui.LisaSystemPermissionsScreen
+import com.lisa.ai.ui.LisaUpdateInfo
+import com.lisa.ai.ui.LisaUpdateInstaller
+import com.lisa.ai.ui.LisaUpdateModel
+import com.lisa.ai.ui.LisaUpdatePromptDialog
+import com.lisa.ai.ui.LisaUpdateStore
+import com.lisa.ai.ui.LisaYaadeinScreen
+import com.lisa.ai.ui.LisaProUnlockScreen
+import com.lisa.ai.ui.LisaScannerScreen
 import com.lisa.ai.ui.LisaVoiceStageBar
+import com.lisa.ai.ui.lisaLearnedTasks
 import com.lisa.ai.voice.LisaPersonaVoicePresets
 import com.lisa.ai.voice.LisaVoiceController
 import com.lisa.ai.voice.LisaVoiceEvent
@@ -108,21 +138,25 @@ import com.lisa.ai.voice.LisaWakeModelLoader
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
+import java.util.Calendar
 import java.util.Date
 import java.util.Locale
-
-private val quickChips = listOf(
-    "Gaane" to "Mere mood ke hisab se gaane suggest karo",
-    "Padhai" to "Aaj ka study plan short me banao",
-    "Journal" to "Aaj ka journal note likhne me madad karo",
-    "Mausam" to "Aaj ke mausam ke hisab se kya dhyan rakhna chahiye?",
-    "Yaadein" to "Aaj ki khaas yaad save karne ka summary do"
-)
 
 private enum class LisaHomeSheet {
     ApiKey,
     Journal,
     Skills,
+}
+
+private enum class LisaSecondaryRoute {
+    ACCESSIBILITY,
+    LICENSE,
+    MARKETING,
+    SETTINGS,
+    PRIVACY,
+    ABOUT,
+    RULES,
+    NOTIFICATIONS,
 }
 
 class MainActivity : ComponentActivity() {
@@ -215,8 +249,11 @@ class MainActivity : ComponentActivity() {
             val currentConfirmation by pendingConfirmation.collectAsStateWithLifecycle()
 
             MaterialTheme {
-                Surface(modifier = Modifier.fillMaxSize()) {
-                    LisaChatScreen(
+                Surface(
+                    modifier = Modifier.fillMaxSize(),
+                    color = LisaPalette.BgBottom,
+                ) {
+                    LisaAppRoot(
                         viewModel = viewModel,
                         isListening = isListening,
                         isSpeaking = isSpeaking,
@@ -229,7 +266,7 @@ class MainActivity : ComponentActivity() {
                             voiceController.speak(preset.promptStyleHint)
                         },
                         onMicClick = {
-                            if (isListening) {
+                            if (voiceController.isListening.value) {
                                 voiceEvent.value = null
                                 voiceController.stopListening()
                             } else {
@@ -362,9 +399,12 @@ class MainActivity : ComponentActivity() {
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
+// ---------------------------------------------------------------------------
+// Root: persisted onboarding pipeline -> main shell
+// ---------------------------------------------------------------------------
+
 @Composable
-private fun LisaChatScreen(
+private fun LisaAppRoot(
     viewModel: LisaViewModel,
     isListening: Boolean,
     isSpeaking: Boolean,
@@ -382,88 +422,221 @@ private fun LisaChatScreen(
     onConfirmShortcut: (LisaCommandResult.NeedsConfirmation) -> Unit,
     onCancelShortcut: () -> Unit,
 ) {
+    val context = LocalContext.current
+    val onboardingStore = remember(context) { LisaOnboardingStore(context.applicationContext) }
+    val savedApiKey by viewModel.apiKey.collectAsStateWithLifecycle()
+    var stage by rememberSaveable {
+        mutableStateOf(
+            if (onboardingStore.isCompleted()) LisaOnboardingStage.Home else LisaOnboardingStage.Splash,
+        )
+    }
+    var soundEnabled by rememberSaveable { mutableStateOf(onboardingStore.soundEnabled()) }
+    val toggleSound = {
+        soundEnabled = !soundEnabled
+        onboardingStore.setSoundEnabled(soundEnabled)
+    }
+
+    when (stage) {
+        LisaOnboardingStage.Splash -> LisaSplashOnboardingScreen(
+            soundEnabled = soundEnabled,
+            onToggleSound = toggleSound,
+            onSkip = { stage = LisaOnboardingStage.ApiKey },
+            onStart = { stage = LisaOnboardingStage.ApiKey },
+        )
+
+        LisaOnboardingStage.ApiKey -> LisaApiKeyOnboardingScreen(
+            initialKey = savedApiKey,
+            hasSavedKey = savedApiKey.isNotBlank(),
+            soundEnabled = soundEnabled,
+            onToggleSound = toggleSound,
+            onSaveAndContinue = { key ->
+                if (key.isNotBlank()) viewModel.saveApiKey(key)
+                stage = LisaOnboardingStage.CorePermissions
+            },
+            onUseExistingKey = { stage = LisaOnboardingStage.CorePermissions },
+            onSkip = { stage = LisaOnboardingStage.CorePermissions },
+        )
+
+        LisaOnboardingStage.CorePermissions -> LisaCorePermissionsScreen(
+            onNext = { stage = LisaOnboardingStage.SystemPermissions },
+            onSkip = { stage = LisaOnboardingStage.SystemPermissions },
+        )
+
+        LisaOnboardingStage.SystemPermissions -> LisaSystemPermissionsScreen(
+            onDone = {
+                onboardingStore.markCompleted()
+                stage = LisaOnboardingStage.Home
+            },
+            onSkip = {
+                onboardingStore.markCompleted()
+                stage = LisaOnboardingStage.Home
+            },
+        )
+
+        LisaOnboardingStage.Home -> LisaMainShell(
+            viewModel = viewModel,
+            onboardingStore = onboardingStore,
+            isListening = isListening,
+            isSpeaking = isSpeaking,
+            voiceEvent = voiceEvent,
+            motionState = motionState,
+            selectedPresetId = selectedPresetId,
+            onSelectVoicePreset = onSelectVoicePreset,
+            onPreviewVoicePreset = onPreviewVoicePreset,
+            onMicClick = onMicClick,
+            onInterruptClick = onInterruptClick,
+            onSendMessage = onSendMessage,
+            onVoiceStateChanged = onVoiceStateChanged,
+            onToggleDance = onToggleDance,
+            pendingConfirmation = pendingConfirmation,
+            onConfirmShortcut = onConfirmShortcut,
+            onCancelShortcut = onCancelShortcut,
+            onReplayCorePermissions = { stage = LisaOnboardingStage.CorePermissions },
+            onReplaySystemPermissions = { stage = LisaOnboardingStage.SystemPermissions },
+        )
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Main shell: drawer + tabs + secondary screens + sheets + overlays
+// ---------------------------------------------------------------------------
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun LisaMainShell(
+    viewModel: LisaViewModel,
+    onboardingStore: LisaOnboardingStore,
+    isListening: Boolean,
+    isSpeaking: Boolean,
+    voiceEvent: LisaVoiceEvent?,
+    motionState: LisaMotionState,
+    selectedPresetId: String?,
+    onSelectVoicePreset: (String) -> Unit,
+    onPreviewVoicePreset: (LisaVoicePreset) -> Unit,
+    onMicClick: () -> Unit,
+    onInterruptClick: () -> Unit,
+    onSendMessage: (String) -> Unit,
+    onVoiceStateChanged: (Boolean, Boolean) -> Unit,
+    onToggleDance: () -> Unit,
+    pendingConfirmation: LisaCommandResult.NeedsConfirmation?,
+    onConfirmShortcut: (LisaCommandResult.NeedsConfirmation) -> Unit,
+    onCancelShortcut: () -> Unit,
+    onReplayCorePermissions: () -> Unit,
+    onReplaySystemPermissions: () -> Unit,
+) {
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+    val journalStore = remember(context) { LisaJournalStore(context.applicationContext) }
+    val licenseStore = remember(context) { LisaLicenseStore(context.applicationContext) }
+    val updateStore = remember(context) { LisaUpdateStore(context.applicationContext) }
+
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val messages by viewModel.messages.collectAsStateWithLifecycle()
     val savedApiKey by viewModel.apiKey.collectAsStateWithLifecycle()
     val activeSkillIds by viewModel.activeSkillIds.collectAsStateWithLifecycle()
     val marketPlugins by viewModel.marketPlugins.collectAsStateWithLifecycle()
     val installedPluginIds by viewModel.installedPluginIds.collectAsStateWithLifecycle()
-
-    val context = LocalContext.current
-    val lifecycleOwner = LocalLifecycleOwner.current
-    val journalStore = remember(context) { LisaJournalStore(context.applicationContext) }
     val activePreset = LisaPersonaVoicePresets.resolveForState(
         activeSkillIds = activeSkillIds.toSet(),
         installedPluginIds = installedPluginIds,
         selectedPresetId = selectedPresetId,
     )
 
-    val initialPermissionStatus = remember(context) {
-        LisaOnboardingPermissions.check(context)
+    var apiKeyDraft by rememberSaveable { mutableStateOf(savedApiKey) }
+    var messageDraft by rememberSaveable { mutableStateOf("") }
+    var activeSheet by rememberSaveable { mutableStateOf<LisaHomeSheet?>(null) }
+    var journalNotice by rememberSaveable { mutableStateOf<String?>(null) }
+    var yaadeinNotice by rememberSaveable { mutableStateOf<String?>(null) }
+    var currentDrawerAction by rememberSaveable { mutableStateOf(LisaDrawerAction.HOME) }
+    var activeBottomTab by rememberSaveable { mutableStateOf(LisaBottomTab.HOME) }
+    var secondaryRoute by rememberSaveable { mutableStateOf<LisaSecondaryRoute?>(null) }
+    var showLicenseModal by rememberSaveable { mutableStateOf(false) }
+    var licensingTick by remember { mutableIntStateOf(0) }
+    var memoryEntries by remember { mutableStateOf(journalStore.listEntries(limit = 50)) }
+    var autoSaveMemories by rememberSaveable { mutableStateOf(onboardingStore.autoSaveMemories()) }
+    var orbMode by rememberSaveable {
+        mutableStateOf(onboardingStore.avatarMode() == LisaOnboardingStore.AVATAR_ORB)
     }
-    var permissionStatus by remember {
-        mutableStateOf(initialPermissionStatus)
+    var showUpdatePrompt by rememberSaveable {
+        mutableStateOf(updateStore.shouldShow(BuildConfig.VERSION_NAME))
     }
-    var wizardDismissed by rememberSaveable {
-        mutableStateOf(initialPermissionStatus.allReady)
+    var pendingUpdateVersion by rememberSaveable {
+        mutableStateOf(updateStore.resolvePendingVersion(BuildConfig.VERSION_NAME))
     }
-    val permissionLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.RequestMultiplePermissions(),
-    ) { _ ->
-        permissionStatus = LisaOnboardingPermissions.check(context)
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+
+    // Document / file attach picker for chat.
+    val attachLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.GetContent(),
+    ) { uri ->
+        if (uri != null) {
+            val name = uri.lastPathSegment?.substringAfterLast('/') ?: "file"
+            viewModel.appendAssistantBubble(
+                "File mil gayi: $name. Ab bolo iske baare me kya karna hai.",
+            )
+            activeBottomTab = LisaBottomTab.CHAT
+        }
     }
-    val requestMicAndNotifications = {
-        val permissions = buildList {
-            add(Manifest.permission.RECORD_AUDIO)
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-                add(Manifest.permission.POST_NOTIFICATIONS)
-            }
-        }.toTypedArray()
-        permissionLauncher.launch(permissions)
+
+    val quickActions = remember {
+        listOf(
+            LisaQuickActionItem("songs", "Gaane", "♫", "Mere mood ke hisab se gaane suggest karo"),
+            LisaQuickActionItem("padhai", "Padhai", "📖", "Aaj ka study plan short me banao"),
+            LisaQuickActionItem("journal", "Journal", "✎", "Aaj ka journal note likhne me madad karo"),
+        )
     }
+
+    val isPro = remember(licensingTick) { licenseStore.isPro() }
+    val bannerLabel = remember(licensingTick) { licenseStore.bannerLabel() }
+    val dateDay = remember { SimpleDateFormat("d", Locale.getDefault()).format(Date()) }
+    val dateSub = remember { SimpleDateFormat("EEE, MMM", Locale.getDefault()).format(Date()) }
+    val greeting = remember {
+        when (Calendar.getInstance().get(Calendar.HOUR_OF_DAY)) {
+            in 0..11 -> "Good morning"
+            in 12..16 -> "Good afternoon"
+            else -> "Good evening"
+        }
+    }
+
+    var batteryLabel by remember { mutableStateOf(readBatteryLabel(context)) }
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                permissionStatus = LisaOnboardingPermissions.check(context)
+                batteryLabel = readBatteryLabel(context)
+                memoryEntries = journalStore.listEntries(limit = 50)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    var apiKeyDraft by rememberSaveable { mutableStateOf(savedApiKey) }
-    var messageDraft by rememberSaveable { mutableStateOf("") }
-    var activeSheet by rememberSaveable { mutableStateOf<LisaHomeSheet?>(null) }
-    var journalNotice by rememberSaveable { mutableStateOf<String?>(null) }
-    var currentDrawerAction by rememberSaveable { mutableStateOf(LisaDrawerAction.HOME) }
-    var activeBottomTab by rememberSaveable { mutableStateOf(LisaBottomTab.HOME) }
-    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
-    val scope = rememberCoroutineScope()
-
-    val quickActions = remember {
-        listOf(
-            LisaQuickActionItem("torch", "Torch", "टॉर्च चालू करो"),
-            LisaQuickActionItem("yt", "YouTube", "YouTube खोलो"),
-            LisaQuickActionItem("songs", "Gaane", "Mast Hindi gaane suggest karo"),
-            LisaQuickActionItem("journal", "Journal", "Aaj ka note likho"),
-        )
-    }
-    val dateLabel = remember {
-        SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date())
-    }
-    var batteryLabel by remember { mutableStateOf(readBatteryLabel(context)) }
-    DisposableEffect(lifecycleOwner, context) {
-        val batteryObserver = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME) {
-                batteryLabel = readBatteryLabel(context)
-            }
-        }
-        lifecycleOwner.lifecycle.addObserver(batteryObserver)
-        onDispose { lifecycleOwner.lifecycle.removeObserver(batteryObserver) }
-    }
-
     LaunchedEffect(isListening, isSpeaking) {
         onVoiceStateChanged(isListening, isSpeaking)
+    }
+    LaunchedEffect(activeBottomTab) {
+        if (activeBottomTab == LisaBottomTab.YAADEIN) {
+            memoryEntries = journalStore.listEntries(limit = 50)
+        }
+    }
+
+    // Auto-save useful conversation summaries when "Baat ke baad khud yaad rakhe" is ON.
+    var lastAutoSavedCount by rememberSaveable { mutableIntStateOf(messages.size) }
+    LaunchedEffect(messages.size, autoSaveMemories) {
+        if (messages.size > lastAutoSavedCount) {
+            lastAutoSavedCount = messages.size
+            val last = messages.lastOrNull()
+            if (autoSaveMemories && last != null && last.role != LisaMessageRole.User) {
+                val snippet = last.text.trim().take(140)
+                if (snippet.isNotBlank()) {
+                    val already = journalStore.listEntries(limit = 10).any { it.text == snippet }
+                    if (!already) {
+                        journalStore.saveEntry("Yaadein", snippet)
+                        memoryEntries = journalStore.listEntries(limit = 50)
+                    }
+                }
+            }
+        }
     }
 
     val avatarMood = LisaAvatarMoodBridge.resolve(
@@ -472,7 +645,10 @@ private fun LisaChatScreen(
         isLoading = uiState == LisaUiState.Thinking,
         hasPendingConfirmation = pendingConfirmation != null,
     )
-    val displayStatus = LisaAvatarMoodBridge.statusLabel(avatarMood)
+    val voiceStateLabel = when (avatarMood) {
+        LisaAvatarMood.IDLE -> if (isListening) "Sun rahi hoon..." else "Connected"
+        else -> LisaAvatarMoodBridge.statusLabel(avatarMood)
+    }
     val syncedMotionState = when {
         motionState.danceEnabled ||
             motionState.mode == LisaMotionMode.TURN_LEFT ||
@@ -499,6 +675,21 @@ private fun LisaChatScreen(
             energy = 0.2f,
         )
     }
+    val moodTitle = when (avatarMood) {
+        LisaAvatarMood.IDLE -> "Khush"
+        LisaAvatarMood.LISTENING -> "Dhyan me"
+        LisaAvatarMood.THINKING -> "Soch me"
+        LisaAvatarMood.SPEAKING -> "Josh me"
+        LisaAvatarMood.ALERT -> "Confirm"
+    }
+    val moodSub = when (avatarMood) {
+        LisaAvatarMood.IDLE -> "Sab badhiya"
+        LisaAvatarMood.LISTENING -> "Sun rahi hoon"
+        LisaAvatarMood.THINKING -> "Ek pal..."
+        LisaAvatarMood.SPEAKING -> "Baat karte hue"
+        LisaAvatarMood.ALERT -> "Jawab chahiye"
+    }
+
     val partialTranscript = (voiceEvent as? LisaVoiceEvent.PartialTranscript)?.text
     val voiceError = (voiceEvent as? LisaVoiceEvent.Error)?.message
     val errorText = listOfNotNull(
@@ -506,217 +697,397 @@ private fun LisaChatScreen(
         voiceError,
         partialTranscript?.takeIf { it.isNotBlank() }?.let { "Heard: $it" },
     ).joinToString(" • ").ifBlank { null }
+    val bubbles = messages.map { msg ->
+        LisaChatBubble(
+            sender = if (msg.role == LisaMessageRole.User) "You" else "Lisa",
+            text = msg.text,
+        )
+    }
+    val lastBubble = bubbles.lastOrNull()?.let { it.sender to it.text }
+
+    fun handleDrawerAction(action: LisaDrawerAction) {
+        currentDrawerAction = action
+        scope.launch { drawerState.close() }
+        when (action) {
+            LisaDrawerAction.HOME, LisaDrawerAction.LISA_HOME -> {
+                secondaryRoute = null
+                activeBottomTab = LisaBottomTab.HOME
+            }
+            LisaDrawerAction.PERSONA -> {
+                secondaryRoute = null
+                activeSheet = LisaHomeSheet.Journal
+            }
+            LisaDrawerAction.MARKETING -> secondaryRoute = LisaSecondaryRoute.MARKETING
+            LisaDrawerAction.ACCESSIBILITY -> secondaryRoute = LisaSecondaryRoute.ACCESSIBILITY
+            LisaDrawerAction.SETTINGS -> secondaryRoute = LisaSecondaryRoute.SETTINGS
+            LisaDrawerAction.LISA_RULES -> secondaryRoute = LisaSecondaryRoute.RULES
+            LisaDrawerAction.PRIVACY_POLICY -> secondaryRoute = LisaSecondaryRoute.PRIVACY
+            LisaDrawerAction.ABOUT -> secondaryRoute = LisaSecondaryRoute.ABOUT
+            LisaDrawerAction.UPGRADE -> secondaryRoute = LisaSecondaryRoute.LICENSE
+            LisaDrawerAction.NOTIFICATIONS -> secondaryRoute = LisaSecondaryRoute.NOTIFICATIONS
+            LisaDrawerAction.MARKETS,
+            LisaDrawerAction.DOCUMENTS,
+            LisaDrawerAction.MERI_PHOTOS,
+            LisaDrawerAction.STUDY_MODE,
+            LisaDrawerAction.WEBSITE_CODING,
+            LisaDrawerAction.TERMINAL,
+            LisaDrawerAction.GAMES,
+            LisaDrawerAction.BROWSER,
+            LisaDrawerAction.PC_PHONE -> {
+                secondaryRoute = null
+                val outcome = LisaDrawerActionRouter.executeOutcome(
+                    context = context,
+                    outcome = LisaDrawerActionRouter.handleSecondaryAction(context, action),
+                )
+                when (outcome) {
+                    is LisaDrawerOutcome.Prompt -> {
+                        onSendMessage(outcome.text)
+                        activeBottomTab = LisaBottomTab.CHAT
+                    }
+                    is LisaDrawerOutcome.Notice -> {
+                        viewModel.appendAssistantBubble(outcome.message)
+                        activeBottomTab = LisaBottomTab.CHAT
+                    }
+                    LisaDrawerOutcome.Handled -> Unit
+                    is LisaDrawerOutcome.IntentLaunch -> Unit
+                }
+            }
+        }
+    }
 
     ModalNavigationDrawer(
         drawerState = drawerState,
         drawerContent = {
             LisaSideDrawerContent(
                 selected = currentDrawerAction,
-                onSelect = { action ->
-                    currentDrawerAction = action
-                    scope.launch { drawerState.close() }
-                    when (action) {
-                        LisaDrawerAction.HOME -> activeBottomTab = LisaBottomTab.HOME
-                        LisaDrawerAction.ACCESSIBILITY ->
-                            LisaOnboardingPermissions.openAccessibilitySettings(context)
-                        LisaDrawerAction.API_KEY -> activeSheet = LisaHomeSheet.ApiKey
-                        LisaDrawerAction.JOURNAL -> activeSheet = LisaHomeSheet.Journal
-                        LisaDrawerAction.SKILLS -> activeSheet = LisaHomeSheet.Skills
-                        LisaDrawerAction.BROWSER -> onSendMessage("Browser खोलो")
-                        LisaDrawerAction.CODING,
-                        LisaDrawerAction.GAMES,
-                        LisaDrawerAction.PC_PHONE -> {
-                            when (
-                                val outcome = LisaDrawerActionRouter.handleSecondaryAction(
-                                    context = context,
-                                    action = action,
-                                )
-                            ) {
-                                is LisaDrawerOutcome.Prompt -> onSendMessage(outcome.text)
-                                is LisaDrawerOutcome.Notice ->
-                                    viewModel.appendAssistantBubble(outcome.message)
-                                LisaDrawerOutcome.Handled -> Unit
-                            }
-                        }
-                    }
-                },
+                onSelect = { action -> handleDrawerAction(action) },
             )
         },
     ) {
-        Scaffold { innerPadding ->
-            Column(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .padding(innerPadding)
-                    .imePadding()
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 16.dp),
-                horizontalAlignment = Alignment.CenterHorizontally,
-            ) {
-                if (!wizardDismissed) {
-                    LisaPermissionWizardCard(
-                        status = permissionStatus,
-                        onRequestMicAndNotif = requestMicAndNotifications,
-                        onOpenOverlay = {
-                            LisaOnboardingPermissions.openOverlaySettings(context)
-                        },
-                        onOpenAppDetailsRestricted = {
-                            LisaOnboardingPermissions.openAppDetails(context)
-                        },
-                        onOpenAccessibility = {
-                            LisaOnboardingPermissions.openAccessibilitySettings(context)
-                        },
-                        onDismiss = { wizardDismissed = true },
-                    )
-                }
-                Spacer(modifier = Modifier.height(8.dp))
-                LisaMayaTopBarAndGuard(
-                    activeSkillIds = activeSkillIds.toSet(),
-                    installedPluginIds = installedPluginIds,
-                    isListening = isListening,
-                    isSpeaking = isSpeaking,
-                    onOpenSkillsMarket = { activeSheet = LisaHomeSheet.Skills },
-                    onOpenDrawer = { scope.launch { drawerState.open() } },
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                LisaQuickStatusStrip(
-                    dateLabel = dateLabel,
-                    batteryLabel = batteryLabel,
-                    moodLabel = avatarMood.name.lowercase().replaceFirstChar { it.uppercase() },
-                    voiceStateLabel = displayStatus,
-                    actions = quickActions,
-                    onActionClick = { item -> onSendMessage(item.commandText) },
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                if (activeBottomTab != LisaBottomTab.CHAT) {
-                    Surface(
-                        shape = RoundedCornerShape(36.dp),
-                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.18f),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(vertical = 14.dp),
-                            contentAlignment = Alignment.Center,
-                        ) {
-                            LisaMotionAvatar(
-                                motionState = syncedMotionState,
-                                onTapAvatar = onMicClick,
-                                avatarSize = 208.dp,
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(LisaPalette.BgBottom)
+                .imePadding(),
+        ) {
+            Column(modifier = Modifier.fillMaxSize()) {
+                Box(modifier = Modifier.weight(1f)) {
+                    val route = secondaryRoute
+                    when {
+                        route != null -> when (route) {
+                            LisaSecondaryRoute.ACCESSIBILITY -> LisaAccessibilityHelpScreen(
+                                onBack = { secondaryRoute = null },
+                                onOpenAccessibilitySettings = {
+                                    LisaOnboardingPermissions.openAccessibilitySettings(context)
+                                },
+                                onOpenAppDetails = {
+                                    LisaOnboardingPermissions.openAppDetails(context)
+                                },
+                                onOpenBatterySettings = {
+                                    openBatterySettings(context)
+                                },
+                            )
+                            LisaSecondaryRoute.LICENSE -> LisaProUnlockScreen(
+                                store = licenseStore,
+                                onBack = { secondaryRoute = null },
+                                onActivated = {
+                                    licensingTick++
+                                    Toast.makeText(
+                                        context,
+                                        "Lisa Pro active! Saare tools khul gaye.",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                },
+                            )
+                            LisaSecondaryRoute.MARKETING -> LisaLockedFeatureScreen(
+                                title = "Marketing",
+                                message = "Ye feature license se khulta hai. Free mode me roz kuch minute voice chat milti hai.",
+                                onBack = { secondaryRoute = null },
+                                onActivateLicense = { secondaryRoute = LisaSecondaryRoute.LICENSE },
+                            )
+                            LisaSecondaryRoute.SETTINGS -> LisaSettingsScreen(
+                                onBack = { secondaryRoute = null },
+                                onOpenApiKey = { activeSheet = LisaHomeSheet.ApiKey },
+                                onOpenCorePermissions = {
+                                    secondaryRoute = null
+                                    onReplayCorePermissions()
+                                },
+                                onOpenSystemPermissions = {
+                                    secondaryRoute = null
+                                    onReplaySystemPermissions()
+                                },
+                                onOpenAccessibilityHelp = {
+                                    secondaryRoute = LisaSecondaryRoute.ACCESSIBILITY
+                                },
+                            )
+                            LisaSecondaryRoute.PRIVACY -> LisaInfoScreen(
+                                title = "Privacy Policy",
+                                paragraphs = listOf(
+                                    "Lisa AI aapki baatein, journal aur yaadein sirf aapke phone me store karta hai. Ye data kisi third party ko becha nahi jaata.",
+                                    "API key encrypted storage (Android Keystore, AES-256-GCM) me rehti hai aur sirf aapke liye Lisa chalane me use hoti hai.",
+                                    "Voice commands phone par process hoti hain. Cloud jawab ke liye text aapki API key ke saath Gemini tak jaata hai.",
+                                    "Aap kabhi bhi Settings se API key clear kar sakte ho aur Yaadein me se saved entries hata sakte ho.",
+                                ),
+                                onBack = { secondaryRoute = null },
+                            )
+                            LisaSecondaryRoute.ABOUT -> LisaInfoScreen(
+                                title = "About",
+                                paragraphs = listOf(
+                                    "Lisa AI — tumhari AI, tumhari awaaz. Ek voice-first companion jo Hinglish me baat karti hai, yaad rakhti hai aur phone ke kaam karti hai.",
+                                    "Version v${BuildConfig.VERSION_NAME} • Lisa AI. Free mode me roz 10 minute voice chat, ya ek baar ka license le kar unlimited baat.",
+                                    "Aapki privacy hamari priority hai — data aur license key aapke phone me hi rehti hai.",
+                                ),
+                                onBack = { secondaryRoute = null },
+                                footerAction = "Lisa Pro unlock karo" to {
+                                    secondaryRoute = LisaSecondaryRoute.LICENSE
+                                },
+                            )
+                            LisaSecondaryRoute.RULES -> LisaInfoScreen(
+                                title = "Lisa ke rules",
+                                paragraphs = listOf(
+                                    "1. Lisa sirf wahi karegi jo aap kahenge — koi bhi action lene se pehle zaroori jagah par confirm poochhegi.",
+                                    "2. Payment apps khulte hi accessibility khud band ho jaati hai, taaki aapka paisa aur app safe rahein.",
+                                    "3. Aapki baatein, yaadein aur journal aapke phone me rehti hain. Auto-save aap kabhi bhi band kar sakte ho.",
+                                    "4. Lisa kabhi bhi root command ya ADB command khud nahi chalati — advanced fixes aapke haath me hain.",
+                                    "5. Awaaz aur data ka misuse mat karo. Lisa aapki madad ke liye hai, dusron ki privacy ke liye nahi.",
+                                ),
+                                onBack = { secondaryRoute = null },
+                            )
+                            LisaSecondaryRoute.NOTIFICATIONS -> LisaInfoScreen(
+                                title = "Notifications",
+                                paragraphs = listOf(
+                                    "Lisa ki apni notification use background me zinda rakhti hai. Isse ON rakho taaki wo sun sake aur jawab de sake.",
+                                    "Wake word aur foreground mic ke liye notification zaroori hai. Active apps me Lisa ko Stop mat karo.",
+                                    "Baaki notifications aap Settings se kabhi bhi band kar sakte ho.",
+                                ),
+                                onBack = { secondaryRoute = null },
+                                footerAction = "Notification access kholo" to {
+                                    runCatching {
+                                        context.startActivity(
+                                            Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
+                                                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                                        )
+                                    }
+                                },
                             )
                         }
+                        activeBottomTab == LisaBottomTab.SCAN -> LisaScannerScreen(
+                            onBack = { activeBottomTab = LisaBottomTab.HOME },
+                            onShutter = {
+                                Toast.makeText(
+                                    context,
+                                    "Lisa Vision: session ready — mic dabao aur bolo kya dekhna hai.",
+                                    Toast.LENGTH_SHORT,
+                                ).show()
+                            },
+                        )
+                        activeBottomTab == LisaBottomTab.YAADEIN -> LisaYaadeinScreen(
+                            entries = memoryEntries,
+                            autoSaveMemories = autoSaveMemories,
+                            notice = yaadeinNotice,
+                            onToggleAutoSave = { enabled ->
+                                autoSaveMemories = enabled
+                                onboardingStore.setAutoSaveMemories(enabled)
+                            },
+                            onRunTask = { task ->
+                                onSendMessage(task.prompt)
+                                activeBottomTab = LisaBottomTab.CHAT
+                            },
+                            onDeleteEntry = { id ->
+                                journalStore.deleteEntry(id)
+                                memoryEntries = journalStore.listEntries(limit = 50)
+                            },
+                            onBackupRestore = {
+                                val entries = journalStore.listEntries(limit = 200)
+                                val result = LisaJournalBackupRunner.exportToDownloadsOrFiles(
+                                    context = context,
+                                    store = journalStore,
+                                    entries = entries,
+                                )
+                                yaadeinNotice = result.fold(
+                                    onSuccess = { file ->
+                                        "Backup exported (${entries.size}): ${file.name}"
+                                    },
+                                    onFailure = { err ->
+                                        "Backup failed: ${err.message ?: "error"}"
+                                    },
+                                )
+                            },
+                        )
+                        activeBottomTab == LisaBottomTab.CHAT -> LisaChatTabContent(
+                            messages = bubbles,
+                            errorText = errorText,
+                            draftText = messageDraft,
+                            isThinking = uiState == LisaUiState.Thinking,
+                            onDraftChange = { messageDraft = it },
+                            onSendText = { text ->
+                                if (uiState != LisaUiState.Thinking) {
+                                    onSendMessage(text)
+                                }
+                            },
+                            onAttachClick = { runCatching { attachLauncher.launch("*/*") } },
+                        )
+                        else -> LisaHomeStage(
+                            greeting = greeting,
+                            greetingName = "dost",
+                            voiceStateLabel = voiceStateLabel,
+                            voiceActive = avatarMood != LisaAvatarMood.IDLE,
+                            motionState = syncedMotionState,
+                            orbMode = orbMode,
+                            onToggleOrbMode = {
+                                orbMode = !orbMode
+                                onboardingStore.setAvatarMode(
+                                    if (orbMode) LisaOnboardingStore.AVATAR_ORB
+                                    else LisaOnboardingStore.AVATAR_CHARACTER,
+                                )
+                            },
+                            onAvatarTap = onMicClick,
+                            onOpenDrawer = { scope.launch { drawerState.open() } },
+                            onBellClick = {
+                                showUpdatePrompt = pendingUpdateVersion != null &&
+                                    LisaUpdateModel.shouldShow(
+                                        currentVersion = BuildConfig.VERSION_NAME,
+                                        latestVersion = pendingUpdateVersion,
+                                        dismissedVersion = null,
+                                    )
+                                if (!showUpdatePrompt) {
+                                    Toast.makeText(
+                                        context,
+                                        "Koi nayi notification nahi hai.",
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
+                            bannerLabel = bannerLabel,
+                            isPro = isPro,
+                            onActivateLicense = { showLicenseModal = true },
+                            energyLabel = if (isPro) "Pro" else "1 Energy",
+                            quickActions = quickActions,
+                            onQuickAction = { item -> onSendMessage(item.commandText) },
+                            danceEnabled = motionState.danceEnabled,
+                            onToggleDance = onToggleDance,
+                            weatherTemp = "23°",
+                            weatherSub = "Clear",
+                            humidity = "57%",
+                            dateDay = dateDay,
+                            dateSub = dateSub,
+                            moodTitle = moodTitle,
+                            moodSub = moodSub,
+                            onWeatherClick = {
+                                onSendMessage("Aaj ke mausam ke hisab se kya dhyan rakhna chahiye?")
+                            },
+                            onDateClick = {
+                                onSendMessage("Aaj ka din plan karne me madad karo")
+                            },
+                            onMoodClick = {
+                                onSendMessage("Mera mood khush hai — kuch acha batao")
+                            },
+                            draftText = messageDraft,
+                            isThinking = uiState == LisaUiState.Thinking,
+                            onDraftChange = { messageDraft = it },
+                            onSendText = { text ->
+                                if (uiState != LisaUiState.Thinking) {
+                                    onSendMessage(text)
+                                }
+                            },
+                            onAttachClick = { runCatching { attachLauncher.launch("*/*") } },
+                            lastMessage = lastBubble,
+                        )
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
                 }
 
-                LisaChatAndComposerSection(
-                    messages = messages.map { msg ->
-                        (if (msg.role == LisaMessageRole.User) "You" else "Lisa") to msg.text
-                    },
-                    errorText = errorText,
-                    draftText = messageDraft,
-                    isThinking = uiState == LisaUiState.Thinking,
-                    onDraftChange = { messageDraft = it },
-                    onSendText = { text ->
-                        if (uiState != LisaUiState.Thinking) {
-                            onSendMessage(text)
-                        }
-                    },
-                )
-                Spacer(modifier = Modifier.height(8.dp))
-
-                pendingConfirmation?.let { confirm ->
-                    Surface(
-                        shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                if (secondaryRoute == null) {
+                    pendingConfirmation?.let { confirm ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 4.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(Color.White.copy(alpha = 0.94f))
+                                .border(1.dp, Color(0xFFE3ECFB), RoundedCornerShape(18.dp))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
                                 text = confirm.prompt,
-                                style = MaterialTheme.typography.bodySmall,
+                                color = LisaPalette.Ink,
+                                fontSize = 12.sp,
+                                lineHeight = 16.sp,
+                                modifier = Modifier.weight(1f),
                             )
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                Button(onClick = { onConfirmShortcut(confirm) }) {
-                                    Text("Yes")
-                                }
-                                OutlinedButton(onClick = onCancelShortcut) {
-                                    Text("Cancel")
-                                }
+                            TextButton(onClick = { onCancelShortcut() }) {
+                                Text("Cancel", color = LisaPalette.InkSoft)
+                            }
+                            TextButton(onClick = { onConfirmShortcut(confirm) }) {
+                                Text("Yes", color = LisaPalette.BlueDeep, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(8.dp))
-                }
 
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    quickChips.forEach { (label, prompt) ->
-                        FilterChip(
-                            selected = false,
-                            onClick = { onSendMessage(prompt) },
-                            label = { Text(label) },
-                        )
-                    }
-                    FilterChip(
-                        selected = motionState.danceEnabled,
-                        onClick = onToggleDance,
-                        label = { Text(if (motionState.danceEnabled) "Stop Dance" else "Dance") },
+                    LisaVoiceStageBar(
+                        isListening = isListening,
+                        isSpeaking = isSpeaking,
+                        activeTab = activeBottomTab,
+                        onMicClick = onMicClick,
+                        onInterruptClick = onInterruptClick,
+                        onTabSelect = { tab ->
+                            secondaryRoute = null
+                            activeBottomTab = tab
+                        },
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     )
                 }
-                Spacer(modifier = Modifier.height(8.dp))
+            }
 
-                LisaVoiceStageBar(
-                    isListening = isListening,
-                    isSpeaking = isSpeaking,
-                    activeTab = activeBottomTab,
-                    onMicClick = onMicClick,
-                    onInterruptClick = onInterruptClick,
-                    onTabSelect = { tab ->
-                        activeBottomTab = tab
-                        when (tab) {
-                            LisaBottomTab.HOME -> Unit
-                            LisaBottomTab.SCAN -> onSendMessage("camera kholo")
-                            LisaBottomTab.YOUTUBE -> onSendMessage("YouTube खोलो")
-                            LisaBottomTab.CHAT -> Unit
+            // License / Pro modal
+            if (showLicenseModal) {
+                LisaLicenseModal(
+                    store = licenseStore,
+                    onActivated = {
+                        licensingTick++
+                        showLicenseModal = false
+                    },
+                    onDismiss = { showLicenseModal = false },
+                )
+            }
+
+            // In-app update prompt
+            val updateVersion = pendingUpdateVersion
+            if (showUpdatePrompt && updateVersion != null) {
+                val updateInfo = remember(updateVersion) {
+                    LisaUpdateInfo(
+                        currentVersion = BuildConfig.VERSION_NAME,
+                        latestVersion = updateVersion,
+                    )
+                }
+                LisaUpdatePromptDialog(
+                    info = updateInfo,
+                    onDismiss = {
+                        updateStore.dismiss(updateVersion)
+                        showUpdatePrompt = false
+                    },
+                    onInstall = {
+                        val launched = LisaUpdateInstaller.launchInstall(
+                            context = context,
+                            downloadUrl = updateInfo.downloadUrl,
+                        )
+                        if (launched) {
+                            updateStore.dismiss(updateVersion)
+                            showUpdatePrompt = false
+                        } else {
+                            Toast.makeText(
+                                context,
+                                "Install open nahi ho saka. Baad me dobara try karo.",
+                                Toast.LENGTH_SHORT,
+                            ).show()
                         }
                     },
                 )
-                Spacer(modifier = Modifier.height(6.dp))
-
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    TextButton(
-                        onClick = { activeSheet = LisaHomeSheet.ApiKey },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    ) { Text("API Key") }
-                    TextButton(
-                        onClick = { activeSheet = LisaHomeSheet.Journal },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    ) { Text("Journal") }
-                    TextButton(
-                        onClick = { activeSheet = LisaHomeSheet.Skills },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                    ) { Text("Skills & Market") }
-                }
-                Spacer(modifier = Modifier.height(8.dp))
             }
         }
     }
 
+    // Bottom sheets: API key, Journal / Persona, Skills & Market
     val currentSheet = activeSheet
     if (currentSheet != null) {
         val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
@@ -758,7 +1129,7 @@ private fun LisaChatScreen(
 
                     LisaHomeSheet.Journal -> {
                         Text(
-                            text = "Journal / Yaadein & Voice",
+                            text = "Persona • Journal & Voice",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.SemiBold,
                         )
@@ -769,27 +1140,17 @@ private fun LisaChatScreen(
                             draftText = messageDraft,
                             onSelectPreset = onSelectVoicePreset,
                             onPreviewPreset = onPreviewVoicePreset,
-                            onSavedNotice = { journalNotice = it },
+                            onSavedNotice = {
+                                journalNotice = it
+                                memoryEntries = journalStore.listEntries(limit = 50)
+                            },
                         )
                         OutlinedButton(
                             onClick = {
-                                val entries = journalStore.listEntries(limit = 200)
-                                val result = LisaJournalBackupRunner.exportToDownloadsOrFiles(
-                                    context = context,
-                                    store = journalStore,
-                                    entries = entries,
-                                )
-                                journalNotice = result.fold(
-                                    onSuccess = { file ->
-                                        "Backup exported (${entries.size}): ${file.name}"
-                                    },
-                                    onFailure = { err ->
-                                        "Backup failed: ${err.message ?: "error"}"
-                                    },
-                                )
+                                activeSheet = LisaHomeSheet.ApiKey
                             },
                         ) {
-                            Text("Export Backup")
+                            Text("API key settings")
                         }
                         if (!journalNotice.isNullOrBlank()) {
                             Text(
@@ -823,6 +1184,122 @@ private fun LisaChatScreen(
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Settings screen (wake guard + quick links)
+// ---------------------------------------------------------------------------
+
+@Composable
+private fun LisaSettingsScreen(
+    onBack: () -> Unit,
+    onOpenApiKey: () -> Unit,
+    onOpenCorePermissions: () -> Unit,
+    onOpenSystemPermissions: () -> Unit,
+    onOpenAccessibilityHelp: () -> Unit,
+) {
+    LisaLightBackground {
+        Column(modifier = Modifier.fillMaxSize()) {
+            LisaScreenHeader(title = "Settings", onBack = onBack, showBell = true)
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                LisaWakeGuardCard()
+                SettingsLinkRow(
+                    title = "API key settings",
+                    subtitle = "Gemini key encrypted storage me hai",
+                    onClick = onOpenApiKey,
+                )
+                SettingsLinkRow(
+                    title = "Permissions — core",
+                    subtitle = "Microphone, notifications, camera aur baaki",
+                    onClick = onOpenCorePermissions,
+                )
+                SettingsLinkRow(
+                    title = "Permissions — system",
+                    subtitle = "Battery, overlay, notification access, accessibility",
+                    onClick = onOpenSystemPermissions,
+                )
+                SettingsLinkRow(
+                    title = "Accessibility help",
+                    subtitle = "ON karo, shortcut aur baar baar band hone ka fix",
+                    onClick = onOpenAccessibilityHelp,
+                )
+                Text(
+                    text = "Lisa v${BuildConfig.VERSION_NAME} • Lisa AI",
+                    color = LisaPalette.InkFaint,
+                    fontSize = 11.5.sp,
+                    modifier = Modifier.padding(start = 4.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsLinkRow(
+    title: String,
+    subtitle: String,
+    onClick: () -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = Color.White.copy(alpha = 0.9f),
+        shadowElevation = 3.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(18.dp))
+            .clickable(onClick = onClick),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    color = LisaPalette.Ink,
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                )
+                Text(
+                    text = subtitle,
+                    color = LisaPalette.InkSoft,
+                    fontSize = 11.5.sp,
+                )
+            }
+            Text(text = "›", color = LisaPalette.BlueDeep, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+        }
+    }
+}
+
+private fun openBatterySettings(context: Context) {
+    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+        runCatching {
+            context.startActivity(
+                Intent(
+                    Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS,
+                    Uri.parse("package:${context.packageName}"),
+                ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+            )
+        }.onFailure {
+            runCatching {
+                context.startActivity(
+                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// API key settings sheet
+// ---------------------------------------------------------------------------
 
 @Composable
 private fun ApiKeySettings(
@@ -865,9 +1342,9 @@ private fun ApiKeySettings(
         }
         Text(
             text = if (hasSavedKey) {
-                "API key saved securely on this device."
+                "API key encrypted storage me saved hai — sirf is device par."
             } else {
-                "Your key is stored only on this device."
+                "Key free hai. Ye encrypted rehti hai aur sirf tumhare liye Lisa chalane me use hoti hai."
             },
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -888,7 +1365,7 @@ fun LisaJournalAndVoiceRow(
 ) {
     var recent by remember {
         mutableStateOf(
-            store.listEntries(limit = 10).distinctBy { it.category to it.text }.take(3)
+            store.listEntries(limit = 10).distinctBy { it.category to it.text }.take(3),
         )
     }
 
@@ -923,7 +1400,7 @@ fun LisaJournalAndVoiceRow(
                         .distinctBy { it.category to it.text }
                         .take(3)
                     onSavedNotice(notice)
-                }
+                },
             ) { Text("Save Journal") }
 
             OutlinedButton(
@@ -938,7 +1415,7 @@ fun LisaJournalAndVoiceRow(
                         .distinctBy { it.category to it.text }
                         .take(3)
                     onSavedNotice(notice)
-                }
+                },
             ) { Text("Save Yaad") }
         }
         recent.forEach { item ->
@@ -984,15 +1461,13 @@ private fun LisaJournalEntryRow(
     }
 }
 
+// ---------------------------------------------------------------------------
+// Wake guard card (kept from previous top bar; renamed to Lisa branding)
+// ---------------------------------------------------------------------------
+
 @Composable
-fun LisaMayaTopBarAndGuard(
-    activeSkillIds: Set<String>,
-    installedPluginIds: Set<String>,
-    isListening: Boolean,
-    isSpeaking: Boolean,
-    onOpenSkillsMarket: () -> Unit,
+fun LisaWakeGuardCard(
     modifier: Modifier = Modifier,
-    onOpenDrawer: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -1006,7 +1481,7 @@ fun LisaMayaTopBarAndGuard(
                 "Wake Guard ON (foreground mic active)."
             } else {
                 "Tap mic anytime if background wake is off."
-            }
+            },
         )
     }
 
@@ -1081,118 +1556,88 @@ fun LisaMayaTopBarAndGuard(
         onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
     }
 
-    val activePersonaLabel = when {
-        installedPluginIds.contains("pack-hinglish-voice") -> "Persona: Lisa (Hinglish)"
-        activeSkillIds.contains("hinglish-companion") -> "Persona: Lisa (Skill)"
-        else -> "Persona: Lisa Base"
-    }
-    val statusLabel = when {
-        isSpeaking -> "Bol rahi hai (tap to barge-in)"
-        isListening -> "Sun rahi hai..."
-        else -> "Ready"
-    }
-
     Surface(
-        shape = RoundedCornerShape(18.dp),
-        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.55f),
+        shape = RoundedCornerShape(20.dp),
+        color = Color.White.copy(alpha = 0.9f),
+        shadowElevation = 4.dp,
         modifier = modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)) {
+        Column(
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    modifier = Modifier.weight(1f),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    TextButton(
-                        onClick = onOpenDrawer,
-                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
-                    ) {
-                        Text(
-                            text = "☰",
-                            style = MaterialTheme.typography.titleMedium,
-                        )
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "Lisa • $statusLabel",
-                            style = MaterialTheme.typography.titleSmall,
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Text(
-                                text = activePersonaLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.clickable(onClick = onOpenSkillsMarket),
-                            )
-                            Text(
-                                text = " • ${activeSkillIds.size} skills",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text("Wake", style = MaterialTheme.typography.labelMedium)
-                    Switch(
-                        checked = wakeGuardEnabled,
-                        onCheckedChange = { wantEnable ->
-                            if (!wantEnable) {
-                                wakeGuardEnabled = false
-                                LisaWakeForegroundService.safeSetEnabled(context, false)
-                                guardNotice = "Wake Guard OFF — tap-to-talk ready."
-                                return@Switch
-                            }
-                            val hasMic = ContextCompat.checkSelfPermission(
-                                context,
-                                Manifest.permission.RECORD_AUDIO,
-                            ) == PackageManager.PERMISSION_GRANTED
-                            if (!hasMic) {
-                                micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
-                                return@Switch
-                            }
-                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                                ContextCompat.checkSelfPermission(
-                                    context,
-                                    Manifest.permission.POST_NOTIFICATIONS,
-                                ) != PackageManager.PERMISSION_GRANTED
-                            ) {
-                                notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
-                            } else {
-                                LisaWakeForegroundService.safeSetEnabled(context, true)
-                                wakeGuardEnabled = true
-                                requestOverlayPermission()
-                                guardNotice = "Wake Guard ON (foreground mic active)."
-                            }
-                        },
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Wake Guard",
+                        color = LisaPalette.Ink,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                    )
+                    Text(
+                        text = guardNotice,
+                        color = LisaPalette.InkSoft,
+                        fontSize = 11.5.sp,
+                        lineHeight = 16.sp,
                     )
                 }
+                Switch(
+                    checked = wakeGuardEnabled,
+                    onCheckedChange = { wantEnable ->
+                        if (!wantEnable) {
+                            wakeGuardEnabled = false
+                            LisaWakeForegroundService.safeSetEnabled(context, false)
+                            guardNotice = "Wake Guard OFF — tap-to-talk ready."
+                            return@Switch
+                        }
+                        val hasMic = ContextCompat.checkSelfPermission(
+                            context,
+                            Manifest.permission.RECORD_AUDIO,
+                        ) == PackageManager.PERMISSION_GRANTED
+                        if (!hasMic) {
+                            micPermissionLauncher.launch(Manifest.permission.RECORD_AUDIO)
+                            return@Switch
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                            ContextCompat.checkSelfPermission(
+                                context,
+                                Manifest.permission.POST_NOTIFICATIONS,
+                            ) != PackageManager.PERMISSION_GRANTED
+                        ) {
+                            notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                        } else {
+                            LisaWakeForegroundService.safeSetEnabled(context, true)
+                            wakeGuardEnabled = true
+                            requestOverlayPermission()
+                            guardNotice = "Wake Guard ON (foreground mic active)."
+                        }
+                    },
+                )
             }
-            Spacer(modifier = Modifier.height(4.dp))
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = guardNotice,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = if (wakeModelStatus.ready) {
+                        "Wake pack ready: ${wakeModelStatus.fileCount} files (${wakeModelStatus.sourceLabel})"
+                    } else {
+                        "Wake pack: ${wakeModelStatus.sourceLabel}"
+                    },
+                    color = LisaPalette.InkFaint,
+                    fontSize = 10.5.sp,
                     modifier = Modifier.weight(1f),
                 )
                 Text(
                     text = "Test Glow",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    color = LisaPalette.BlueDeep,
+                    fontSize = 11.5.sp,
+                    fontWeight = FontWeight.Bold,
                     modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
                         .clickable {
                             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
                                 !Settings.canDrawOverlays(context)
@@ -1203,21 +1648,16 @@ fun LisaMayaTopBarAndGuard(
                                 guardNotice = "Wake pulse test bheja gaya."
                             }
                         }
-                        .padding(start = 8.dp, top = 2.dp, bottom = 2.dp),
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
                 )
             }
-            Text(
-                text = if (wakeModelStatus.ready) {
-                    "Wake pack ready: ${wakeModelStatus.fileCount} files (${wakeModelStatus.sourceLabel})"
-                } else {
-                    "Wake pack: ${wakeModelStatus.sourceLabel}"
-                },
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
     }
 }
+
+// ---------------------------------------------------------------------------
+// Skills & Market section (sheet)
+// ---------------------------------------------------------------------------
 
 @Composable
 private fun SkillsAndMarketSection(
@@ -1321,125 +1761,6 @@ fun saveJournalDeduped(
     }
     store.saveEntry(category, textToSave)
     return "$category saved"
-}
-
-@Composable
-fun LisaChatAndComposerSection(
-    messages: List<Pair<String, String>>, // ("You" / "Lisa", text)
-    errorText: String?,
-    draftText: String,
-    isThinking: Boolean,
-    onDraftChange: (String) -> Unit,
-    onSendText: (String) -> Unit,
-) {
-    Column(
-        modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(8.dp),
-    ) {
-        if (!errorText.isNullOrBlank()) {
-            Surface(
-                color = MaterialTheme.colorScheme.errorContainer,
-                shape = RoundedCornerShape(14.dp),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Text(
-                    text = "Notice: $errorText",
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                )
-            }
-        }
-
-        Surface(
-            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
-            shape = RoundedCornerShape(24.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 148.dp, max = 248.dp),
-        ) {
-            Column(
-                modifier = Modifier
-                    .verticalScroll(rememberScrollState())
-                    .padding(horizontal = 10.dp, vertical = 12.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                if (messages.isEmpty()) {
-                    Text(
-                        text = "Chip dabao, mic tap karo, ya neeche likh kar baat shuru karo.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(horizontal = 6.dp),
-                    )
-                } else {
-                    messages.takeLast(12).forEach { (sender, text) ->
-                        val isUser = sender == "You"
-                        val displayText = LisaTextFormatter.cleanBubbleText(text)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
-                        ) {
-                            Surface(
-                                color = if (isUser) {
-                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
-                                } else {
-                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
-                                },
-                                shape = RoundedCornerShape(
-                                    topStart = 18.dp,
-                                    topEnd = 18.dp,
-                                    bottomStart = if (isUser) 18.dp else 6.dp,
-                                    bottomEnd = if (isUser) 6.dp else 18.dp,
-                                ),
-                                modifier = Modifier.widthIn(max = 300.dp),
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                                    verticalArrangement = Arrangement.spacedBy(2.dp),
-                                ) {
-                                    Text(
-                                        text = sender,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                    Text(
-                                        text = displayText,
-                                        style = MaterialTheme.typography.bodyMedium,
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
-
-        Row(
-            modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            OutlinedTextField(
-                value = draftText,
-                onValueChange = onDraftChange,
-                modifier = Modifier.weight(1f),
-                singleLine = true,
-                placeholder = { Text(if (isThinking) "Lisa soch rahi hai..." else "Lisa se kuch poocho...") },
-            )
-            Button(
-                onClick = {
-                    val clean = draftText.trim()
-                    if (clean.isNotEmpty() && !isThinking) {
-                        onSendText(clean)
-                        onDraftChange("")
-                    }
-                },
-                enabled = !isThinking && draftText.isNotBlank(),
-            ) {
-                Text("Send")
-            }
-        }
-    }
 }
 
 private fun readBatteryLabel(context: Context): String {
