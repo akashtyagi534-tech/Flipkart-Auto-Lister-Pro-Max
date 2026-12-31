@@ -22,6 +22,9 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -754,33 +757,98 @@ fun LisaAvatarStage(
     lipSyncSource: LisaLipSyncSource = LisaLipSyncSource(),
     emotion: LisaAvatarEmotionState = LisaAvatarEmotionState(),
 ) {
+    // Optional wallpaper-companion look with neon edges, toggled inside the stage.
+    var wallpaperStyle by rememberSaveable { mutableStateOf(false) }
+    val accent = when (emotion.expression) {
+        com.lisa.ai.avatar.LisaAvatarExpression.SAD -> Color(0xFF7FA8FF)
+        com.lisa.ai.avatar.LisaAvatarExpression.BANTER -> Color(0xFFFF7AB8)
+        com.lisa.ai.avatar.LisaAvatarExpression.LAUGH,
+        com.lisa.ai.avatar.LisaAvatarExpression.HAPPY -> Color(0xFFFFC857)
+        com.lisa.ai.avatar.LisaAvatarExpression.EXPLAINING -> Color(0xFF58E0D0)
+        com.lisa.ai.avatar.LisaAvatarExpression.SURPRISED -> Color(0xFFB388FF)
+        else -> Color(0xFF7DB8FF)
+    }
+    val active = motionState.mode != LisaMotionMode.IDLE || lipSyncSource.isSpeaking
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .height(286.dp),
+            .height(286.dp)
+            .clip(RoundedCornerShape(if (wallpaperStyle) 24.dp else 0.dp)),
         contentAlignment = Alignment.Center,
     ) {
-        // Warm ambient glow behind the character / orb.
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFFFE1AE).copy(alpha = 0.65f),
-                        Color(0xFFFFF2DD).copy(alpha = 0.35f),
-                        Color.Transparent,
+        if (wallpaperStyle) {
+            // Wallpaper-companion backdrop: deep night gradient + emotion-tinted neon edges.
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        Brush.verticalGradient(
+                            listOf(Color(0xFF0B1024), Color(0xFF141C3E), Color(0xFF22143A)),
+                        ),
                     ),
-                    center = Offset(size.width * 0.5f, size.height * 0.5f),
+            )
+            Canvas(modifier = Modifier.matchParentSize()) {
+                val edge = 5.dp.toPx()
+                drawRoundRect(
+                    brush = Brush.sweepGradient(
+                        listOf(
+                            accent.copy(alpha = 0.95f),
+                            Color(0xFF7B5CFF).copy(alpha = 0.85f),
+                            Color(0xFF35D6E8).copy(alpha = 0.90f),
+                            accent.copy(alpha = 0.95f),
+                        ),
+                    ),
+                    topLeft = Offset(edge / 2f, edge / 2f),
+                    size = Size(size.width - edge, size.height - edge),
+                    cornerRadius = CornerRadius(24.dp.toPx(), 24.dp.toPx()),
+                    style = Stroke(width = edge),
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            accent.copy(alpha = if (active) 0.42f else 0.28f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.52f),
+                        radius = size.width * 0.50f,
+                    ),
+                    radius = size.width * 0.50f,
+                    center = Offset(size.width * 0.5f, size.height * 0.52f),
+                )
+                // Subtle floating neon particles for the wallpaper vibe.
+                repeat(10) { i ->
+                    val fx = ((i * 0.137f + (if (active) 0.04f else 0f)) % 1f) * size.width
+                    val fy = ((i * 0.291f + 0.08f) % 1f) * size.height
+                    drawCircle(
+                        color = accent.copy(alpha = 0.35f),
+                        radius = (1.6f + (i % 3)) * density,
+                        center = Offset(fx, fy),
+                    )
+                }
+            }
+        } else {
+            // Warm ambient glow behind the character / orb.
+            Canvas(modifier = Modifier.fillMaxSize()) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFFFFE1AE).copy(alpha = 0.65f),
+                            Color(0xFFFFF2DD).copy(alpha = 0.35f),
+                            Color.Transparent,
+                        ),
+                        center = Offset(size.width * 0.5f, size.height * 0.5f),
+                        radius = size.width * 0.56f,
+                    ),
                     radius = size.width * 0.56f,
-                ),
-                radius = size.width * 0.56f,
-                center = Offset(size.width * 0.5f, size.height * 0.5f),
+                    center = Offset(size.width * 0.5f, size.height * 0.5f),
+                )
+            }
+            LisaLanternField(
+                modifier = Modifier.fillMaxSize(),
+                lanternCount = 8,
+                seed = 9,
             )
         }
-        LisaLanternField(
-            modifier = Modifier.fillMaxSize(),
-            lanternCount = 8,
-            seed = 9,
-        )
         if (orbMode) {
             LisaNeuralOrbAvatar(
                 motionState = motionState,
@@ -800,7 +868,7 @@ fun LisaAvatarStage(
             // Live emotion chip so the user can see what the emotion engine is feeling.
             Surface(
                 shape = RoundedCornerShape(18.dp),
-                color = Color.White.copy(alpha = 0.86f),
+                color = if (wallpaperStyle) Color(0xFF0B1024).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.86f),
                 shadowElevation = 2.dp,
                 modifier = Modifier
                     .align(Alignment.BottomStart)
@@ -814,20 +882,39 @@ fun LisaAvatarStage(
                         modifier = Modifier
                             .size(7.dp)
                             .clip(RoundedCornerShape(4.dp))
-                            .background(LisaPalette.Pink),
+                            .background(if (wallpaperStyle) accent else LisaPalette.Pink),
                     )
                     Text(
                         text = " ${emotion.label}",
-                        color = LisaPalette.InkSoft,
+                        color = if (wallpaperStyle) Color(0xFFEAF1FF) else LisaPalette.InkSoft,
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
             }
         }
+        // Wallpaper / neon-edge style toggle.
         Surface(
             shape = RoundedCornerShape(18.dp),
-            color = Color.White.copy(alpha = 0.88f),
+            color = if (wallpaperStyle) Color(0xFF0B1024).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.88f),
+            shadowElevation = 4.dp,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(end = 10.dp, top = 8.dp)
+                .clip(RoundedCornerShape(18.dp))
+                .clickable { wallpaperStyle = !wallpaperStyle },
+        ) {
+            Text(
+                text = if (wallpaperStyle) "🖼️ Classic" else "✨ Wallpaper",
+                color = if (wallpaperStyle) Color(0xFFEAF1FF) else LisaPalette.Ink,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            )
+        }
+        Surface(
+            shape = RoundedCornerShape(18.dp),
+            color = if (wallpaperStyle) Color(0xFF0B1024).copy(alpha = 0.72f) else Color.White.copy(alpha = 0.88f),
             shadowElevation = 4.dp,
             modifier = Modifier
                 .align(Alignment.BottomEnd)
@@ -837,7 +924,7 @@ fun LisaAvatarStage(
         ) {
             Text(
                 text = if (orbMode) "✨ Lisa" else "🌌 Orb",
-                color = LisaPalette.Ink,
+                color = if (wallpaperStyle) Color(0xFFEAF1FF) else LisaPalette.Ink,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),

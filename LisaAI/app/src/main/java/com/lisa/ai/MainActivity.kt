@@ -230,13 +230,13 @@ class MainActivity : ComponentActivity() {
         }
         viewModel.onReply = { reply ->
             voiceController.applyPreset(resolveActiveVoicePreset())
-            val style = LisaAvatarEmotionEngine.voiceStyle(
-                LisaAvatarEmotionEngine.detectExpression(reply),
-            )
+            val expression = LisaAvatarEmotionEngine.detectExpression(reply)
+            val style = LisaAvatarEmotionEngine.voiceStyle(expression)
             voiceController.speak(
                 text = reply,
                 pitchScale = style.pitchScale,
                 rateScale = style.rateScale,
+                emotion = LisaAvatarEmotionEngine.stateFor(expression),
             )
         }
         voiceController.bindCallbacks(
@@ -421,7 +421,14 @@ class MainActivity : ComponentActivity() {
     private fun speakAssistantReply(reply: String) {
         voiceEvent.value = null
         voiceController.applyPreset(resolveActiveVoicePreset())
-        voiceController.speak(reply)
+        val expression = LisaAvatarEmotionEngine.detectExpression(reply)
+        val style = LisaAvatarEmotionEngine.voiceStyle(expression)
+        voiceController.speak(
+            text = reply,
+            pitchScale = style.pitchScale,
+            rateScale = style.rateScale,
+            emotion = LisaAvatarEmotionEngine.stateFor(expression),
+        )
     }
 
     private fun startVoiceInput() {

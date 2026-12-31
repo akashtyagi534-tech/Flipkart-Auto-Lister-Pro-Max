@@ -7,6 +7,7 @@ enum class LisaAvatarExpression {
     SMILE,
     HAPPY,
     LAUGH,
+    BANTER,
     THINK,
     LISTENING,
     SAD,
@@ -47,7 +48,14 @@ object LisaAvatarEmotionEngine {
     private val laughKeys = listOf("haha", "hehe", "hihi", "lol", "joke", "funny", "majak", "mazak", "hasi", "laugh", "😂", "🤣")
     private val goodbyeKeys = listOf("bye", "goodbye", "tata", "alvida", "phir milte", "chalta hu", "chalte hain")
     private val greetingKeys = listOf("namaste", "namaskar", "hello", "hi lisa", "hey lisa", "good morning", "subah bakhair", "🙏", "👋")
-    private val sadKeys = listOf("sad", "dukh", "dukhi", "udaas", "rona", "afsos", "bad news", "pareshan", "😢", "😞")
+    private val sadKeys = listOf(
+        "sad", "dukh", "dukhi", "udaas", "udas", "rona", "afsos", "bad news", "pareshan",
+        "tumhare saath", "tumhara saath", "main hoon na", "saath hoon", "😢", "😞",
+    )
+    private val banterKeys = listOf(
+        "jealous", "naraz", "naraaz", "nakhre", "uff", "उफ़", "haww", "shararat", "शरारत",
+        "नाराज", "attitude", "भैया", "bhaiya", "hmmph", "hmph", "pout", "जलन", "jal rahi",
+    )
     private val surpriseKeys = listOf("wow", "surprise", "hairan", "shock", "amazing", "kya baat", "sacchi", "really", "😮", "😲")
     private val musicKeys = listOf("music", "gaana", "gana", "song", "sangeet", "dhun", "beat", "🎵", "🎶")
     private val happyKeys = listOf("khush", "happy", "great", "badhiya", "shandar", "awesome", "congrats", "mubarak", "party", "celebrate", "mast", "😊", "😀")
@@ -59,6 +67,7 @@ object LisaAvatarEmotionEngine {
         fun has(keys: List<String>) = keys.any { q.contains(it) }
         return when {
             has(laughKeys) -> LisaAvatarExpression.LAUGH
+            has(banterKeys) -> LisaAvatarExpression.BANTER
             has(goodbyeKeys) -> LisaAvatarExpression.GOODBYE
             has(greetingKeys) -> LisaAvatarExpression.GREETING
             has(sadKeys) -> LisaAvatarExpression.SAD
@@ -100,6 +109,7 @@ object LisaAvatarEmotionEngine {
 
     fun voiceStyle(expression: LisaAvatarExpression): LisaVoiceStyle = when (expression) {
         LisaAvatarExpression.LAUGH -> LisaVoiceStyle(1.08f, 1.06f)
+        LisaAvatarExpression.BANTER -> LisaVoiceStyle(1.10f, 1.05f)
         LisaAvatarExpression.HAPPY, LisaAvatarExpression.SMILE, LisaAvatarExpression.GREETING ->
             LisaVoiceStyle(1.05f, 1.02f)
         LisaAvatarExpression.MUSIC -> LisaVoiceStyle(1.06f, 1.04f)
@@ -124,6 +134,11 @@ object LisaAvatarEmotionEngine {
         LisaAvatarExpression.LAUGH -> LisaAvatarEmotionState(
             expression = expression, smile = 1f, mouthSmile = 1f, browRaise = 0.25f,
             eyeSquint = 0.55f, headTilt = 0.08f, bodyEnergy = 0.75f, label = "Hasi",
+        )
+        LisaAvatarExpression.BANTER -> LisaAvatarEmotionState(
+            expression = expression, smile = 0.50f, mouthSmile = 0.55f, browRaise = 0.42f,
+            eyeSquint = 0.22f, eyeWide = 0.06f, headTilt = 0.12f, bodyEnergy = 0.65f,
+            gazeX = 0.35f, label = "Nakhre",
         )
         LisaAvatarExpression.THINK -> LisaAvatarEmotionState(
             expression = expression, smile = 0.05f, mouthSmile = 0.05f, browRaise = 0.15f,

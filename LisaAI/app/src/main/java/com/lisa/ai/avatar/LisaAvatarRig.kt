@@ -121,6 +121,13 @@ object LisaAvatarRig {
                 if (emotion.expression == LisaAvatarExpression.MUSIC) {
                     headTilt += sin(t * 3.1f) * 4f
                 }
+                if (emotion.expression == LisaAvatarExpression.BANTER) {
+                    // Playful nakhre: side glance, tilted head and a cheeky weight shift.
+                    headTilt += 6.5f + sin(t * 2.2f) * 2.4f
+                    gazeX = 0.42f
+                    offsetX += sin(t * 1.4f) * 1.1f
+                    bodyLean += sin(t * 1.1f) * 1.0f
+                }
             }
             LisaMotionMode.LISTENING -> {
                 headTilt += 3.2f + sin(t * 1.4f) * 1.4f
