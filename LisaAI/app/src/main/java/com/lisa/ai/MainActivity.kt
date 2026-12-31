@@ -65,6 +65,9 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import com.lisa.ai.automation.LisaAccessibilityService
+import com.lisa.ai.automation.LisaDeviceCommandRouter
+import com.lisa.ai.automation.LisaShortcutResult
 import com.lisa.ai.core.LisaMessageRole
 import com.lisa.ai.core.LisaUiState
 import com.lisa.ai.core.LisaViewModel
@@ -99,6 +102,8 @@ class MainActivity : ComponentActivity() {
     private val voiceEvent = MutableStateFlow<LisaVoiceEvent?>(null)
     private val motionState = MutableStateFlow(LisaMotionState())
     private val selectedPresetId = MutableStateFlow<String?>(null)
+    private val pendingConfirmation =
+        MutableStateFlow<LisaShortcutResult.NeedsConfirmation?>(null)
     private lateinit var voiceController: LisaVoiceController
 
     private val recordAudioPermissionLauncher =
@@ -156,6 +161,7 @@ class MainActivity : ComponentActivity() {
             val currentVoiceEvent by voiceEvent.collectAsStateWithLifecycle()
             val motion by motionState.collectAsStateWithLifecycle()
             val currentPresetId by selectedPresetId.collectAsStateWithLifecycle()
+            val currentConfirmation by pendingConfirmation.collectAsStateWithLifecycle()
 
             MaterialTheme {
                 Surface(modifier = Modifier.fillMaxSize()) {
@@ -197,6 +203,9 @@ class MainActivity : ComponentActivity() {
                                 isSpeaking = voiceController.isSpeaking.value,
                             )
                         },
+                        pendingConfirmation = currentConfirmation,
+                        onConfirmShortcut = { confirm -> confirmShortcut(confirm) },
+                        onCancelShortcut = { cancelShortcut() },
                     )
                 }
             }
@@ -217,7 +226,59 @@ class MainActivity : ComponentActivity() {
             isListening = voiceController.isListening.value,
             isSpeaking = voiceController.isSpeaking.value,
         )
-        viewModel.sendMessage(text)
+        submitUserCommand(text)
+    }
+
+    private fun submitUserCommand(rawText: String) {
+        val clean = rawText.trim()
+        if (clean.isBlank()) return
+
+        when (
+            val shortcut = LisaDeviceCommandRouter.tryExecute(
+                context = this,
+                rawCommand = clean,
+                hostActivity = this,
+                onAccessibilityAction = { action ->
+                    LisaAccessibilityService.instance?.performShortcut(action) == true
+                },
+                onScreenKeepAwakeChange = { keepAwake ->
+                    viewModel.setScreenKeepAwake(keepAwake)
+                },
+            )
+        ) {
+            is LisaShortcutResult.Handled -> {
+                pendingConfirmation.value = null
+                viewModel.appendAssistantNote(shortcut.spokenReply)
+                speakAssistantReply(shortcut.spokenReply)
+            }
+            is LisaShortcutResult.NeedsConfirmation -> {
+                pendingConfirmation.value = shortcut
+                viewModel.appendAssistantNote(shortcut.prompt)
+                speakAssistantReply(shortcut.prompt)
+            }
+            LisaShortcutResult.NotAShortcut -> {
+                pendingConfirmation.value = null
+                viewModel.sendMessage(clean)
+            }
+        }
+    }
+
+    private fun confirmShortcut(confirm: LisaShortcutResult.NeedsConfirmation) {
+        val reply = LisaDeviceCommandRouter.executeConfirmed(this, confirm.actionKey)
+        pendingConfirmation.value = null
+        viewModel.appendAssistantNote(reply)
+        speakAssistantReply(reply)
+    }
+
+    private fun cancelShortcut() {
+        pendingConfirmation.value = null
+        viewModel.appendAssistantNote("Action cancel कर दिया.")
+    }
+
+    private fun speakAssistantReply(reply: String) {
+        voiceEvent.value = null
+        voiceController.applyPreset(resolveActiveVoicePreset())
+        voiceController.speak(reply)
     }
 
     private fun startVoiceInput() {
@@ -258,6 +319,9 @@ private fun LisaChatScreen(
     onSendMessage: (String) -> Unit,
     onVoiceStateChanged: (Boolean, Boolean) -> Unit,
     onToggleDance: () -> Unit,
+    pendingConfirmation: LisaShortcutResult.NeedsConfirmation?,
+    onConfirmShortcut: (LisaShortcutResult.NeedsConfirmation) -> Unit,
+    onCancelShortcut: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
     val messages by viewModel.messages.collectAsStateWithLifecycle()
@@ -351,6 +415,33 @@ private fun LisaChatScreen(
                 },
             )
             Spacer(modifier = Modifier.height(8.dp))
+
+            pendingConfirmation?.let { confirm ->
+                Surface(
+                    shape = RoundedCornerShape(18.dp),
+                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Text(
+                            text = confirm.prompt,
+                            style = MaterialTheme.typography.bodySmall,
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Button(onClick = { onConfirmShortcut(confirm) }) {
+                                Text("Yes")
+                            }
+                            OutlinedButton(onClick = onCancelShortcut) {
+                                Text("Cancel")
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+            }
 
             Row(
                 modifier = Modifier

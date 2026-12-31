@@ -75,11 +75,33 @@ class LisaViewModel(
     )
     val apiKey: StateFlow<String> = _apiKey.asStateFlow()
 
+    private val _keepScreenAwake = MutableStateFlow(false)
+    val keepScreenAwake: StateFlow<Boolean> = _keepScreenAwake.asStateFlow()
+
     private val sessionId: String = UUID.randomUUID().toString()
     private var nextMessageId: Long = 1L
 
     var onBargeIn: (() -> Unit)? = null
     var onReply: ((String) -> Unit)? = null
+
+    fun setScreenKeepAwake(keepAwake: Boolean) {
+        _keepScreenAwake.value = keepAwake
+    }
+
+    fun appendAssistantNote(text: String) {
+        val message = text.trim()
+        if (message.isEmpty()) return
+        val assistantMessage = LisaChatMessage(
+            id = nextMessageId++,
+            role = LisaMessageRole.Assistant,
+            text = message,
+            usedFallback = true,
+        )
+        _messages.update { history -> history + assistantMessage }
+        if (_uiState.value == LisaUiState.Thinking) {
+            _uiState.value = LisaUiState.Idle
+        }
+    }
 
     fun saveApiKey(apiKey: String) {
         val normalized = apiKey.trim()

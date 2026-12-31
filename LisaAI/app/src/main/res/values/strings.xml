@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">Lisa AI</string>
+    <string name="lisa_accessibility_description">Lisa AI uses accessibility to perform user-requested navigation, scrolling and text entry on the device.</string>
 </resources>
