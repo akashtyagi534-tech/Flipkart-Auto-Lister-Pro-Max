@@ -6,5 +6,6 @@ object LisaTextFormatter {
         .replace(Regex("""\*\*(.*?)\*\*"""), "$1")
         .replace(Regex("""__(.*?)__"""), "$1")
         .replace("`", "")
+        .replace("Gemiri", "Gemini", ignoreCase = true)
         .trim()
 }

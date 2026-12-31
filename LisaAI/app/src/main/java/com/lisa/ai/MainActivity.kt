@@ -30,7 +30,10 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
@@ -46,6 +49,7 @@ import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
@@ -68,6 +72,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -614,12 +619,6 @@ private fun LisaMainShell(
     LaunchedEffect(isListening, isSpeaking) {
         onVoiceStateChanged(isListening, isSpeaking)
     }
-    LaunchedEffect(activeBottomTab) {
-        if (activeBottomTab == LisaBottomTab.YAADEIN) {
-            memoryEntries = journalStore.listEntries(limit = 50)
-        }
-    }
-
     // Auto-save useful conversation summaries when "Baat ke baad khud yaad rakhe" is ON.
     var lastAutoSavedCount by rememberSaveable { mutableIntStateOf(messages.size) }
     LaunchedEffect(messages.size, autoSaveMemories) {
@@ -705,6 +704,14 @@ private fun LisaMainShell(
     }
     val lastBubble = bubbles.lastOrNull()?.let { it.sender to it.text }
 
+    fun toastOutcome(outcome: LisaDrawerOutcome) {
+        val message = when (outcome) {
+            is LisaDrawerOutcome.Handled -> outcome.message
+            is LisaDrawerOutcome.Failed -> outcome.message
+        }
+        Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+    }
+
     fun handleDrawerAction(action: LisaDrawerAction) {
         currentDrawerAction = action
         scope.launch { drawerState.close() }
@@ -725,6 +732,16 @@ private fun LisaMainShell(
             LisaDrawerAction.ABOUT -> secondaryRoute = LisaSecondaryRoute.ABOUT
             LisaDrawerAction.UPGRADE -> secondaryRoute = LisaSecondaryRoute.LICENSE
             LisaDrawerAction.NOTIFICATIONS -> secondaryRoute = LisaSecondaryRoute.NOTIFICATIONS
+            LisaDrawerAction.BROWSER -> {
+                secondaryRoute = null
+                toastOutcome(
+                    LisaDrawerActionRouter.openUrl(
+                        context = context,
+                        url = "https://www.google.com",
+                        successMessage = "Browser khol diya.",
+                    ),
+                )
+            }
             LisaDrawerAction.MARKETS,
             LisaDrawerAction.DOCUMENTS,
             LisaDrawerAction.MERI_PHOTOS,
@@ -732,25 +749,13 @@ private fun LisaMainShell(
             LisaDrawerAction.WEBSITE_CODING,
             LisaDrawerAction.TERMINAL,
             LisaDrawerAction.GAMES,
-            LisaDrawerAction.BROWSER,
             LisaDrawerAction.PC_PHONE -> {
                 secondaryRoute = null
-                val outcome = LisaDrawerActionRouter.executeOutcome(
-                    context = context,
-                    outcome = LisaDrawerActionRouter.handleSecondaryAction(context, action),
-                )
-                when (outcome) {
-                    is LisaDrawerOutcome.Prompt -> {
-                        onSendMessage(outcome.text)
-                        activeBottomTab = LisaBottomTab.CHAT
-                    }
-                    is LisaDrawerOutcome.Notice -> {
-                        viewModel.appendAssistantBubble(outcome.message)
-                        activeBottomTab = LisaBottomTab.CHAT
-                    }
-                    LisaDrawerOutcome.Handled -> Unit
-                    is LisaDrawerOutcome.IntentLaunch -> Unit
-                }
+                Toast.makeText(
+                    context,
+                    "Ye feature Lisa me abhi available nahi hai.",
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
         }
     }
@@ -764,14 +769,75 @@ private fun LisaMainShell(
             )
         },
     ) {
-        Box(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(LisaPalette.BgBottom)
-                .imePadding(),
-        ) {
-            Column(modifier = Modifier.fillMaxSize()) {
-                Box(modifier = Modifier.weight(1f)) {
+        val density = LocalDensity.current
+        val isKeyboardVisible = WindowInsets.ime.getBottom(density) > 0
+        Box(modifier = Modifier.fillMaxSize()) {
+            Scaffold(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(LisaPalette.BgBottom)
+                    .imePadding()
+                    .navigationBarsPadding(),
+                containerColor = Color.Transparent,
+                bottomBar = {
+                    if (secondaryRoute == null && !isKeyboardVisible) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .background(LisaPalette.BgBottom.copy(alpha = 0.94f))
+                                .padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            pendingConfirmation?.let { confirm ->
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(18.dp))
+                                        .background(Color.White.copy(alpha = 0.94f))
+                                        .border(1.dp, Color(0xFFE3ECFB), RoundedCornerShape(18.dp))
+                                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Text(
+                                        text = confirm.prompt,
+                                        color = LisaPalette.Ink,
+                                        fontSize = 12.sp,
+                                        lineHeight = 16.sp,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    TextButton(onClick = { onCancelShortcut() }) {
+                                        Text("Cancel", color = LisaPalette.InkSoft)
+                                    }
+                                    TextButton(onClick = { onConfirmShortcut(confirm) }) {
+                                        Text(
+                                            "Yes",
+                                            color = LisaPalette.BlueDeep,
+                                            fontWeight = FontWeight.Bold,
+                                        )
+                                    }
+                                }
+                            }
+
+                            LisaVoiceStageBar(
+                                isListening = isListening,
+                                isSpeaking = isSpeaking,
+                                activeTab = activeBottomTab,
+                                onMicClick = onMicClick,
+                                onInterruptClick = onInterruptClick,
+                                onTabSelect = { tab ->
+                                    secondaryRoute = null
+                                    activeBottomTab = tab
+                                },
+                            )
+                        }
+                    }
+                },
+            ) { innerPadding ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                ) {
                     val route = secondaryRoute
                     when {
                         route != null -> when (route) {
@@ -881,36 +947,20 @@ private fun LisaMainShell(
                                 ).show()
                             },
                         )
-                        activeBottomTab == LisaBottomTab.YAADEIN -> LisaYaadeinScreen(
-                            entries = memoryEntries,
-                            autoSaveMemories = autoSaveMemories,
-                            notice = yaadeinNotice,
-                            onToggleAutoSave = { enabled ->
-                                autoSaveMemories = enabled
-                                onboardingStore.setAutoSaveMemories(enabled)
-                            },
-                            onRunTask = { task ->
-                                onSendMessage(task.prompt)
-                                activeBottomTab = LisaBottomTab.CHAT
-                            },
-                            onDeleteEntry = { id ->
-                                journalStore.deleteEntry(id)
-                                memoryEntries = journalStore.listEntries(limit = 50)
-                            },
-                            onBackupRestore = {
-                                val entries = journalStore.listEntries(limit = 200)
-                                val result = LisaJournalBackupRunner.exportToDownloadsOrFiles(
-                                    context = context,
-                                    store = journalStore,
-                                    entries = entries,
-                                )
-                                yaadeinNotice = result.fold(
-                                    onSuccess = { file ->
-                                        "Backup exported (${entries.size}): ${file.name}"
-                                    },
-                                    onFailure = { err ->
-                                        "Backup failed: ${err.message ?: "error"}"
-                                    },
+                        activeBottomTab == LisaBottomTab.YOUTUBE -> LisaInfoScreen(
+                            title = "YouTube",
+                            paragraphs = listOf(
+                                "YouTube kholo aur jo chahiye search karo — Lisa yahan se seedha app ya browser khol sakti hai.",
+                                "Mic dabao aur bolo: \"YouTube par lofi songs chalao\".",
+                            ),
+                            onBack = { activeBottomTab = LisaBottomTab.HOME },
+                            footerAction = "YouTube kholo" to {
+                                toastOutcome(
+                                    LisaDrawerActionRouter.openUrl(
+                                        context = context,
+                                        url = "https://www.youtube.com",
+                                        successMessage = "YouTube khol diya.",
+                                    ),
                                 )
                             },
                         )
@@ -994,48 +1044,6 @@ private fun LisaMainShell(
                             lastMessage = lastBubble,
                         )
                     }
-                }
-
-                if (secondaryRoute == null) {
-                    pendingConfirmation?.let { confirm ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(Color.White.copy(alpha = 0.94f))
-                                .border(1.dp, Color(0xFFE3ECFB), RoundedCornerShape(18.dp))
-                                .padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                text = confirm.prompt,
-                                color = LisaPalette.Ink,
-                                fontSize = 12.sp,
-                                lineHeight = 16.sp,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = { onCancelShortcut() }) {
-                                Text("Cancel", color = LisaPalette.InkSoft)
-                            }
-                            TextButton(onClick = { onConfirmShortcut(confirm) }) {
-                                Text("Yes", color = LisaPalette.BlueDeep, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-
-                    LisaVoiceStageBar(
-                        isListening = isListening,
-                        isSpeaking = isSpeaking,
-                        activeTab = activeBottomTab,
-                        onMicClick = onMicClick,
-                        onInterruptClick = onInterruptClick,
-                        onTabSelect = { tab ->
-                            secondaryRoute = null
-                            activeBottomTab = tab
-                        },
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    )
                 }
             }
 
