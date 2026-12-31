@@ -77,6 +77,8 @@ import com.lisa.ai.motion.LisaMotionRouter
 import com.lisa.ai.motion.LisaMotionState
 import com.lisa.ai.offline.LisaCallController
 import com.lisa.ai.ui.LisaMotionAvatar
+import com.lisa.ai.ui.LisaOnboardingPermissions
+import com.lisa.ai.ui.LisaPermissionWizardCard
 import com.lisa.ai.voice.LisaPersonaVoicePresets
 import com.lisa.ai.voice.LisaVoiceController
 import com.lisa.ai.voice.LisaVoiceEvent
@@ -337,12 +339,46 @@ private fun LisaChatScreen(
     val installedPluginIds by viewModel.installedPluginIds.collectAsStateWithLifecycle()
 
     val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     val journalStore = remember(context) { LisaJournalStore(context.applicationContext) }
     val activePreset = LisaPersonaVoicePresets.resolveForState(
         activeSkillIds = activeSkillIds.toSet(),
         installedPluginIds = installedPluginIds,
         selectedPresetId = selectedPresetId,
     )
+
+    val initialPermissionStatus = remember(context) {
+        LisaOnboardingPermissions.check(context)
+    }
+    var permissionStatus by remember {
+        mutableStateOf(initialPermissionStatus)
+    }
+    var wizardDismissed by rememberSaveable {
+        mutableStateOf(initialPermissionStatus.allReady)
+    }
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions(),
+    ) { _ ->
+        permissionStatus = LisaOnboardingPermissions.check(context)
+    }
+    val requestMicAndNotifications = {
+        val permissions = buildList {
+            add(Manifest.permission.RECORD_AUDIO)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                add(Manifest.permission.POST_NOTIFICATIONS)
+            }
+        }.toTypedArray()
+        permissionLauncher.launch(permissions)
+    }
+    DisposableEffect(lifecycleOwner, context) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                permissionStatus = LisaOnboardingPermissions.check(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     var apiKeyDraft by rememberSaveable { mutableStateOf(savedApiKey) }
     var messageDraft by rememberSaveable { mutableStateOf("") }
@@ -376,6 +412,22 @@ private fun LisaChatScreen(
                 .padding(horizontal = 16.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            if (!wizardDismissed) {
+                LisaPermissionWizardCard(
+                    status = permissionStatus,
+                    onRequestMicAndNotif = requestMicAndNotifications,
+                    onOpenOverlay = {
+                        LisaOnboardingPermissions.openOverlaySettings(context)
+                    },
+                    onOpenAppDetailsRestricted = {
+                        LisaOnboardingPermissions.openAppDetails(context)
+                    },
+                    onOpenAccessibility = {
+                        LisaOnboardingPermissions.openAccessibilitySettings(context)
+                    },
+                    onDismiss = { wizardDismissed = true },
+                )
+            }
             Spacer(modifier = Modifier.height(8.dp))
             LisaMayaTopBarAndGuard(
                 activeSkillIds = activeSkillIds.toSet(),
