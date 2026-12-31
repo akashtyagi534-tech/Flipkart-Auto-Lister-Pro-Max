@@ -1,7 +1,5 @@
 package com.lisa.ai.ui
 
-import android.animation.Animator
-import android.animation.AnimatorListenerAdapter
 import android.animation.ValueAnimator
 import android.content.Context
 import android.graphics.Canvas
@@ -29,8 +27,7 @@ class LisaEdgeGlowOverlay(private val context: Context) {
     }
 
     /**
-     * Notification pop-up / wake-pulse style glow:
-     * Sirf wake ("Hey Lisa") ya active turn par dikhega, phir auto-hide ho jayega.
+     * Sirf wake ("Hey Lisa") ya manual wake test par 3.2s ka pulse dikhakar auto-hide hoga.
      */
     fun showWakePulse(durationMs: Long = 3200L) {
         mainHandler.removeCallbacks(hideRunnable)
@@ -70,15 +67,16 @@ class LisaEdgeGlowOverlay(private val context: Context) {
     private fun ensureView(): EdgeGlowView? {
         glowView?.let { return it }
 
-        val windowType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        val overlayType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY
         } else {
             WindowManager.LayoutParams.TYPE_PHONE
         }
+
         val params = WindowManager.LayoutParams(
             WindowManager.LayoutParams.MATCH_PARENT,
             WindowManager.LayoutParams.MATCH_PARENT,
-            windowType,
+            overlayType,
             WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
                 WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE or
                 WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN or
@@ -109,7 +107,7 @@ class LisaEdgeGlowOverlay(private val context: Context) {
 
         private val borderPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             style = Paint.Style.STROKE
-            strokeWidth = 14f * resources.displayMetrics.density
+            strokeWidth = 14f
         }
 
         private val sweepAnimator = ValueAnimator.ofFloat(0f, 1f).apply {
@@ -120,11 +118,6 @@ class LisaEdgeGlowOverlay(private val context: Context) {
                 phase = it.animatedValue as Float
                 invalidate()
             }
-            addListener(object : AnimatorListenerAdapter() {
-                override fun onAnimationEnd(animation: Animator) {
-                    invalidate()
-                }
-            })
         }
 
         fun pulseOnce() {
@@ -143,7 +136,6 @@ class LisaEdgeGlowOverlay(private val context: Context) {
             if (w <= 0f || h <= 0f) return
 
             val shift = phase * w
-            val inset = borderPaint.strokeWidth / 2f
             borderPaint.shader = LinearGradient(
                 -shift,
                 0f,
@@ -158,7 +150,7 @@ class LisaEdgeGlowOverlay(private val context: Context) {
                 null,
                 Shader.TileMode.REPEAT,
             )
-            canvas.drawRect(inset, inset, w - inset, h - inset, borderPaint)
+            canvas.drawRect(7f, 7f, w - 7f, h - 7f, borderPaint)
         }
 
         override fun onDetachedFromWindow() {

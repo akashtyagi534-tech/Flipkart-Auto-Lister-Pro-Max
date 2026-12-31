@@ -794,9 +794,15 @@ fun LisaMayaTopBarAndGuard(
                 val synced = LisaWakeForegroundService.isEnabled(context)
                 wakeGuardEnabled = synced
                 guardNotice = if (synced) {
-                    "Wake Guard ON (foreground mic active)."
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                        !Settings.canDrawOverlays(context)
+                    ) {
+                        "Wake Guard ON — allow overlay for edge glow."
+                    } else {
+                        "Wake Guard ON (foreground mic active)."
+                    }
                 } else {
-                    "Tap mic anytime if background wake is off."
+                    "Wake Guard OFF."
                 }
             }
         }

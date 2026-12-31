@@ -38,15 +38,7 @@ class LisaWakeForegroundService : Service() {
                 val notification = buildNotification()
                 try {
                     startForeground(NOTIFICATION_ID, notification)
-                    // Yahan showWakePulse() NAHI — taaki wake guard ON karte hi border permanent na jale
-                } catch (err: SecurityException) {
-                    Log.w("LisaWakeGuard", "startForeground blocked: ${err.message}")
-                    stopSelf()
-                    return START_NOT_STICKY
-                } catch (err: IllegalStateException) {
-                    Log.w("LisaWakeGuard", "startForeground state error: ${err.message}")
-                    stopSelf()
-                    return START_NOT_STICKY
+                    // Normal foreground start par border glow ON nahi karna
                 } catch (err: Exception) {
                     Log.w("LisaWakeGuard", "Foreground start fallback: ${err.javaClass.simpleName}")
                     stopSelf()
