@@ -706,11 +706,44 @@ fun LisaJournalAndVoiceRow(
             ) { Text("Save Yaad") }
         }
         recent.forEach { item ->
-            Text(
-                text = "[${item.category}] ${item.text}",
-                style = MaterialTheme.typography.bodySmall,
-                maxLines = 1,
+            LisaJournalEntryRow(
+                entryId = item.id,
+                title = item.category,
+                body = item.text,
+                onDelete = { id ->
+                    store.deleteEntry(id)
+                    recent = store.listEntries(limit = 10)
+                        .distinctBy { it.category to it.text }
+                        .take(3)
+                },
             )
+        }
+    }
+}
+
+@Composable
+private fun LisaJournalEntryRow(
+    entryId: String,
+    title: String,
+    body: String,
+    onDelete: (String) -> Unit,
+) {
+    Surface(
+        shape = RoundedCornerShape(14.dp),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(text = title, style = MaterialTheme.typography.labelLarge)
+                Text(text = body, style = MaterialTheme.typography.bodySmall)
+            }
+            TextButton(onClick = { onDelete(entryId) }) {
+                Text("Delete")
+            }
         }
     }
 }

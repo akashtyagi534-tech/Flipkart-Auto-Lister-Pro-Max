@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.SharedPreferences
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.lisa.ai.BuildConfig
 import com.lisa.ai.market.LisaMarketPlugin
 import com.lisa.ai.market.LisaMarketRepository
 import com.lisa.ai.skills.LisaSkillsRepository
@@ -40,6 +41,7 @@ class LisaViewModel(
                 application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
                     .getString(KEY_GEMINI_API_KEY, null)
             },
+            model = BuildConfig.GEMINI_MODEL,
         ),
     )
 
