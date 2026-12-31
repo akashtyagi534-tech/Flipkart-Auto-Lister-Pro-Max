@@ -169,6 +169,37 @@ class LisaViewModel(
         _uiState.value = LisaUiState.Thinking
 
         viewModelScope.launch {
+            val isOnline = LisaNetworkState.isOnline(getApplication())
+            val mode = LisaOfflineOnlineGate.decide(message, isOnline)
+
+            when (mode) {
+                LisaExecutionMode.OFFLINE_CATALOG -> {
+                    val reply = LisaOfflineOnlineGate.buildOfflineCatalogReply(
+                        skillIds = skillsSnapshot.map { it.id },
+                        pluginIds = pluginsSnapshot.map { it.id },
+                    )
+                    appendAssistantBubble(reply)
+                    onReply?.invoke(reply)
+                    return@launch
+                }
+                LisaExecutionMode.OFFLINE_NO_INTERNET_FALLBACK -> {
+                    val reply = LisaOfflineOnlineGate.buildNoInternetReply()
+                    appendAssistantBubble(reply)
+                    onReply?.invoke(reply)
+                    return@launch
+                }
+                LisaExecutionMode.OFFLINE_DEVICE -> {
+                    if (!isOnline) {
+                        val reply = LisaOfflineOnlineGate.buildNoInternetReply()
+                        appendAssistantBubble(reply)
+                        onReply?.invoke(reply)
+                        return@launch
+                    }
+                    // Online device-like phrasing that the local router did not handle goes to Gemini.
+                }
+                LisaExecutionMode.ONLINE_GEMINI -> Unit
+            }
+
             val outgoingMessage = withContext(Dispatchers.IO) {
                 val skillGuidance = buildSkillGuidance(
                     userMessage = message,
