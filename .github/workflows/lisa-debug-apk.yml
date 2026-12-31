@@ -1,0 +1,61 @@
+name: LisaAI Debug APK
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-lisaai-debug-apk:
+    name: Test & build LisaAI debug APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Make Gradle wrapper executable
+        working-directory: LisaAI
+        run: chmod +x ./gradlew
+
+      - name: Run unit tests and assemble debug APK
+        working-directory: LisaAI
+        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
+
+      - name: Upload debug APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lisaai-debug-apk
+          path: LisaAI/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
+
+      - name: Attach APK to lisaai-latest release
+        if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          APK="LisaAI/app/build/outputs/apk/debug/app-debug.apk"
+          if gh release view lisaai-latest >/dev/null 2>&1; then
+            gh release upload lisaai-latest "$APK" --clobber
+          else
+            gh release create lisaai-latest "$APK" \
+              --target "$GITHUB_SHA" \
+              --title "LisaAI Latest Debug APK" \
+              --notes "Automated LisaAI debug APK built from commit $GITHUB_SHA by GitHub Actions."
+          fi
