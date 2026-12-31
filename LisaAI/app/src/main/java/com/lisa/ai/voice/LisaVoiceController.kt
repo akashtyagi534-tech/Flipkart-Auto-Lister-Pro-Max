@@ -8,6 +8,7 @@ import android.speech.RecognizerIntent
 import android.speech.SpeechRecognizer
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
+import com.lisa.ai.avatar.LisaLipSyncSource
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -33,6 +34,18 @@ class LisaVoiceController(
 
     private val _isListening = MutableStateFlow(false)
     val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
+
+    private val _lipSyncSource = MutableStateFlow(LisaLipSyncSource())
+    val lipSyncSource: StateFlow<LisaLipSyncSource> = _lipSyncSource.asStateFlow()
+
+    @Volatile
+    private var currentUtteranceText: String = ""
+
+    @Volatile
+    private var currentSpeechRate: Float = 1f
+
+    @Volatile
+    private var utteranceStartedNanos: Long = 0L
 
     @Volatile
     var isSpeakingNow: Boolean = false
@@ -60,17 +73,51 @@ class LisaVoiceController(
                         override fun onStart(utteranceId: String?) {
                             _isSpeaking.value = true
                             isSpeakingNow = true
+                            val startNanos = System.nanoTime()
+                            utteranceStartedNanos = startNanos
+                            _lipSyncSource.value = LisaLipSyncSource(
+                                text = currentUtteranceText,
+                                isSpeaking = true,
+                                startedAtNanos = startNanos,
+                                speechRate = currentSpeechRate,
+                            )
                             onEvent(LisaVoiceEvent.SpeakingStarted)
                         }
 
+                        override fun onRangeStart(
+                            utteranceId: String?,
+                            start: Int,
+                            end: Int,
+                            frame: Int,
+                        ) {
+                            val current = _lipSyncSource.value
+                            if (!current.isSpeaking) return
+                            val base = utteranceStartedNanos.takeIf { it > 0L } ?: System.nanoTime()
+                            val atMs = ((System.nanoTime() - base) / 1_000_000L).coerceAtLeast(0L)
+                            _lipSyncSource.value = current.copy(
+                                rangeStart = start.coerceAtLeast(0),
+                                rangeEnd = end.coerceAtLeast(start),
+                                hasRange = end > start,
+                                rangeAtMs = atMs,
+                            )
+                        }
+
                         override fun onDone(utteranceId: String?) {
+                            resetLipSync()
                             _isSpeaking.value = false
                             isSpeakingNow = false
                             onEvent(LisaVoiceEvent.SpeakingFinished)
                         }
 
+                        override fun onStop(utteranceId: String?, interrupted: Boolean) {
+                            resetLipSync()
+                            _isSpeaking.value = false
+                            isSpeakingNow = false
+                        }
+
                         @Deprecated("Deprecated in Java")
                         override fun onError(utteranceId: String?) {
+                            resetLipSync()
                             _isSpeaking.value = false
                             isSpeakingNow = false
                             onEvent(LisaVoiceEvent.Error("TTS playback error"))
@@ -168,15 +215,37 @@ class LisaVoiceController(
         }
     }
 
-    fun speak(text: String, languageTag: String = "hi-IN") {
+    fun speak(
+        text: String,
+        languageTag: String = "hi-IN",
+        pitchScale: Float = 1f,
+        rateScale: Float = 1f,
+    ) {
         val clean = text.trim()
         if (clean.isEmpty()) return
         if (!ttsReady) {
             onEvent(LisaVoiceEvent.Error("TTS abhi ready nahi hai (text fallback active)."))
             return
         }
-        pendingPreset?.let { LisaPersonaVoicePresets.applyToTts(tts, it) }
+        val preset = pendingPreset
+        preset?.let { LisaPersonaVoicePresets.applyToTts(tts, it) }
         tts.language = Locale.forLanguageTag(languageTag)
+        val basePitch = preset?.pitch ?: 1.05f
+        val baseRate = preset?.speechRate ?: 1f
+        val finalPitch = (basePitch * pitchScale.coerceIn(0.8f, 1.25f)).coerceIn(0.6f, 1.6f)
+        val finalRate = (baseRate * rateScale.coerceIn(0.8f, 1.25f)).coerceIn(0.6f, 1.5f)
+        tts.setPitch(finalPitch)
+        tts.setSpeechRate(finalRate)
+        currentUtteranceText = clean
+        currentSpeechRate = finalRate
+        val startNanos = System.nanoTime()
+        utteranceStartedNanos = startNanos
+        _lipSyncSource.value = LisaLipSyncSource(
+            text = clean,
+            isSpeaking = true,
+            startedAtNanos = startNanos,
+            speechRate = finalRate,
+        )
         val utteranceId = "lisa_${UUID.randomUUID()}"
         val params = Bundle().apply {
             putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
@@ -184,6 +253,12 @@ class LisaVoiceController(
         _isSpeaking.value = true
         isSpeakingNow = true
         tts.speak(clean, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
+    }
+
+    private fun resetLipSync() {
+        currentUtteranceText = ""
+        utteranceStartedNanos = 0L
+        _lipSyncSource.value = LisaLipSyncSource()
     }
 
     fun bindCallbacks(
@@ -197,6 +272,7 @@ class LisaVoiceController(
     fun stopSpeakingImmediately() {
         isSpeakingNow = false
         _isSpeaking.value = false
+        resetLipSync()
         runCatching { tts.stop() }
     }
 

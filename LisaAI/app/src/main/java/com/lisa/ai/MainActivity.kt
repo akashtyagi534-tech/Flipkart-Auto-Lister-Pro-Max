@@ -87,6 +87,9 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lisa.ai.automation.LisaAccessibilityService
 import com.lisa.ai.automation.LisaCommandResult
 import com.lisa.ai.automation.LisaReminderQuickAction
+import com.lisa.ai.avatar.LisaAvatarEmotionEngine
+import com.lisa.ai.avatar.LisaAvatarEmotionState
+import com.lisa.ai.avatar.LisaLipSyncSource
 import com.lisa.ai.core.LisaMessageRole
 import com.lisa.ai.core.LisaUiState
 import com.lisa.ai.core.LisaViewModel
@@ -145,6 +148,7 @@ import com.lisa.ai.voice.LisaVoiceEvent
 import com.lisa.ai.voice.LisaVoicePreset
 import com.lisa.ai.voice.LisaWakeForegroundService
 import com.lisa.ai.voice.LisaWakePackValidator
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -226,7 +230,14 @@ class MainActivity : ComponentActivity() {
         }
         viewModel.onReply = { reply ->
             voiceController.applyPreset(resolveActiveVoicePreset())
-            voiceController.speak(reply)
+            val style = LisaAvatarEmotionEngine.voiceStyle(
+                LisaAvatarEmotionEngine.detectExpression(reply),
+            )
+            voiceController.speak(
+                text = reply,
+                pitchScale = style.pitchScale,
+                rateScale = style.rateScale,
+            )
         }
         voiceController.bindCallbacks(
             onInterrupt = {
@@ -258,6 +269,20 @@ class MainActivity : ComponentActivity() {
             val motion by motionState.collectAsStateWithLifecycle()
             val currentPresetId by selectedPresetId.collectAsStateWithLifecycle()
             val currentConfirmation by pendingConfirmation.collectAsStateWithLifecycle()
+            val lipSyncSource by voiceController.lipSyncSource.collectAsStateWithLifecycle()
+
+            // One-shot avatar actions (wave, walk, 360, namaste, ...) return to idle
+            // (or the live voice mode) automatically once their animation finishes.
+            LaunchedEffect(motion.mode, motion.actionNonce, motion.danceEnabled) {
+                if (!motion.danceEnabled && LisaMotionRouter.isOneShot(motion.mode)) {
+                    delay(LisaMotionRouter.durationMs(motion.mode))
+                    motionState.value = LisaMotionRouter.completeAction(
+                        current = motionState.value,
+                        isListening = voiceController.isListening.value,
+                        isSpeaking = voiceController.isSpeaking.value,
+                    )
+                }
+            }
 
             MaterialTheme {
                 Surface(
@@ -270,6 +295,7 @@ class MainActivity : ComponentActivity() {
                         isSpeaking = isSpeaking,
                         voiceEvent = currentVoiceEvent,
                         motionState = motion,
+                        lipSyncSource = lipSyncSource,
                         selectedPresetId = currentPresetId,
                         onSelectVoicePreset = { presetId -> selectedPresetId.value = presetId },
                         onPreviewVoicePreset = { preset ->
@@ -455,6 +481,7 @@ private fun LisaAppRoot(
     isSpeaking: Boolean,
     voiceEvent: LisaVoiceEvent?,
     motionState: LisaMotionState,
+    lipSyncSource: LisaLipSyncSource,
     selectedPresetId: String?,
     onSelectVoicePreset: (String) -> Unit,
     onPreviewVoicePreset: (LisaVoicePreset) -> Unit,
@@ -526,6 +553,7 @@ private fun LisaAppRoot(
             isSpeaking = isSpeaking,
             voiceEvent = voiceEvent,
             motionState = motionState,
+            lipSyncSource = lipSyncSource,
             selectedPresetId = selectedPresetId,
             onSelectVoicePreset = onSelectVoicePreset,
             onPreviewVoicePreset = onPreviewVoicePreset,
@@ -557,6 +585,7 @@ private fun LisaMainShell(
     isSpeaking: Boolean,
     voiceEvent: LisaVoiceEvent?,
     motionState: LisaMotionState,
+    lipSyncSource: LisaLipSyncSource,
     selectedPresetId: String?,
     onSelectVoicePreset: (String) -> Unit,
     onPreviewVoicePreset: (LisaVoicePreset) -> Unit,
@@ -737,11 +766,13 @@ private fun LisaMainShell(
         LisaAvatarMood.IDLE -> if (isListening) "Sun rahi hoon..." else "Connected"
         else -> LisaAvatarMoodBridge.statusLabel(avatarMood)
     }
+    val lastAssistantText = messages.lastOrNull { it.role != LisaMessageRole.User }?.text.orEmpty()
+    val lastUserText = messages.lastOrNull { it.role == LisaMessageRole.User }?.text.orEmpty()
+    val holdAvatarAction = motionState.danceEnabled ||
+        LisaMotionRouter.isOneShot(motionState.mode) ||
+        motionState.mode == LisaMotionMode.SIT
     val syncedMotionState = when {
-        motionState.danceEnabled ||
-            motionState.mode == LisaMotionMode.TURN_LEFT ||
-            motionState.mode == LisaMotionMode.TURN_RIGHT ||
-            motionState.mode == LisaMotionMode.NOD -> motionState
+        holdAvatarAction -> motionState
         avatarMood == LisaAvatarMood.ALERT -> motionState.copy(
             mode = LisaMotionMode.NOD,
             energy = 0.85f,
@@ -763,6 +794,15 @@ private fun LisaMainShell(
             energy = 0.2f,
         )
     }
+    val avatarEmotion = LisaAvatarEmotionEngine.resolve(
+        userInput = lastUserText,
+        assistantReply = lastAssistantText,
+        isListening = isListening,
+        isSpeaking = isSpeaking,
+        isThinking = uiState == LisaUiState.Thinking,
+        hasPendingConfirmation = pendingConfirmation != null,
+        activeMotion = syncedMotionState.mode,
+    )
     val moodTitle = when (avatarMood) {
         LisaAvatarMood.IDLE -> "Khush"
         LisaAvatarMood.LISTENING -> "Dhyan me"
@@ -1163,6 +1203,8 @@ private fun LisaMainShell(
                             },
                             onAttachClick = { runCatching { attachLauncher.launch("*/*") } },
                             lastMessage = lastBubble,
+                            lipSyncSource = lipSyncSource,
+                            emotion = avatarEmotion,
                         )
                     }
                 }

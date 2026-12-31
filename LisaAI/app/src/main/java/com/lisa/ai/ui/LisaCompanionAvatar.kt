@@ -11,6 +11,7 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -40,6 +41,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lisa.ai.avatar.LisaAvatarEmotionState
+import com.lisa.ai.avatar.LisaLipSyncSource
 import com.lisa.ai.motion.LisaMotionMode
 import com.lisa.ai.motion.LisaMotionState
 import kotlin.math.PI
@@ -748,6 +751,8 @@ fun LisaAvatarStage(
     onToggleMode: () -> Unit,
     onTapAvatar: () -> Unit,
     modifier: Modifier = Modifier,
+    lipSyncSource: LisaLipSyncSource = LisaLipSyncSource(),
+    emotion: LisaAvatarEmotionState = LisaAvatarEmotionState(),
 ) {
     Box(
         modifier = modifier
@@ -783,11 +788,42 @@ fun LisaAvatarStage(
                 onTap = onTapAvatar,
             )
         } else {
-            LisaCompanionAvatar(
+            LisaLivingAvatar(
                 motionState = motionState,
-                modifier = Modifier.size(272.dp),
+                lipSyncSource = lipSyncSource,
+                emotion = emotion,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(286.dp),
                 onTap = onTapAvatar,
             )
+            // Live emotion chip so the user can see what the emotion engine is feeling.
+            Surface(
+                shape = RoundedCornerShape(18.dp),
+                color = Color.White.copy(alpha = 0.86f),
+                shadowElevation = 2.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 10.dp, bottom = 6.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(7.dp)
+                            .clip(RoundedCornerShape(4.dp))
+                            .background(LisaPalette.Pink),
+                    )
+                    Text(
+                        text = " ${emotion.label}",
+                        color = LisaPalette.InkSoft,
+                        fontSize = 10.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
         }
         Surface(
             shape = RoundedCornerShape(18.dp),

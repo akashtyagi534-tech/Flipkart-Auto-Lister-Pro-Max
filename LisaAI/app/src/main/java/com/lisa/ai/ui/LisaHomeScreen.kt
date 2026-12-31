@@ -33,6 +33,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lisa.ai.avatar.LisaAvatarEmotionState
+import com.lisa.ai.avatar.LisaLipSyncSource
 import com.lisa.ai.motion.LisaMotionState
 
 @Composable
@@ -125,6 +127,8 @@ fun LisaHomeStage(
     onAttachClick: () -> Unit,
     lastMessage: Pair<String, String>?,
     modifier: Modifier = Modifier,
+    lipSyncSource: LisaLipSyncSource = LisaLipSyncSource(),
+    emotion: LisaAvatarEmotionState = LisaAvatarEmotionState(),
 ) {
     LisaLightBackground(modifier = modifier) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -190,6 +194,8 @@ fun LisaHomeStage(
                     onToggleMode = onToggleOrbMode,
                     onTapAvatar = onAvatarTap,
                     modifier = Modifier.fillMaxWidth(),
+                    lipSyncSource = lipSyncSource,
+                    emotion = emotion,
                 )
 
                 LisaQuickChipsRow(
