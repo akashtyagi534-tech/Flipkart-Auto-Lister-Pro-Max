@@ -8,39 +8,71 @@ import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
+import android.provider.Settings
 import android.util.Log
 import androidx.core.app.NotificationCompat
+import com.lisa.ai.ui.LisaEdgeGlowOverlay
 
 class LisaWakeForegroundService : Service() {
+    private var edgeGlow: LisaEdgeGlowOverlay? = null
 
     override fun onCreate() {
         super.onCreate()
         createChannel()
+        ensureEdgeGlow()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_STOP) {
-            stopForeground(STOP_FOREGROUND_REMOVE)
-            stopSelf()
-            return START_NOT_STICKY
+        return when (intent?.action) {
+            ACTION_STOP -> {
+                edgeGlow?.hide()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf()
+                START_NOT_STICKY
+            }
+            ACTION_WAKE_GLOW -> {
+                ensureEdgeGlow()?.show(active = true)
+                START_STICKY
+            }
+            else -> {
+                val notification = buildNotification()
+                try {
+                    startForeground(NOTIFICATION_ID, notification)
+                    ensureEdgeGlow()?.show(active = true)
+                } catch (err: SecurityException) {
+                    Log.w("LisaWakeGuard", "startForeground blocked: ${err.message}")
+                    stopSelf()
+                    return START_NOT_STICKY
+                } catch (err: IllegalStateException) {
+                    Log.w("LisaWakeGuard", "startForeground state error: ${err.message}")
+                    stopSelf()
+                    return START_NOT_STICKY
+                } catch (err: Exception) {
+                    Log.w("LisaWakeGuard", "Foreground start fallback: ${err.javaClass.simpleName}")
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                START_STICKY
+            }
         }
+    }
 
-        val notification = buildNotification()
-        try {
-            startForeground(NOTIFICATION_ID, notification)
-        } catch (err: SecurityException) {
-            Log.w("LisaWakeGuard", "startForeground blocked: ${err.message}")
-            stopSelf()
-            return START_NOT_STICKY
-        } catch (err: IllegalStateException) {
-            Log.w("LisaWakeGuard", "startForeground state error: ${err.message}")
-            stopSelf()
-            return START_NOT_STICKY
-        }
-        return START_STICKY
+    override fun onDestroy() {
+        edgeGlow?.hide()
+        edgeGlow = null
+        super.onDestroy()
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun ensureEdgeGlow(): LisaEdgeGlowOverlay? {
+        if (edgeGlow == null &&
+            (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || Settings.canDrawOverlays(this))
+        ) {
+            edgeGlow = LisaEdgeGlowOverlay(this)
+        }
+        return edgeGlow
+    }
 
     private fun createChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -56,8 +88,8 @@ class LisaWakeForegroundService : Service() {
 
     private fun buildNotification(): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
-            .setContentTitle("Lisa Wake Guard (Opt-in)")
-            .setContentText("Tap mic anytime if background speech is paused.")
+            .setContentTitle("Lisa Active")
+            .setContentText("Home ke baad bhi guard active hai.")
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .build()
@@ -67,6 +99,7 @@ class LisaWakeForegroundService : Service() {
         const val NOTIFICATION_ID = 4109
         const val ACTION_START = "com.lisa.ai.action.START_WAKE_GUARD"
         const val ACTION_STOP = "com.lisa.ai.action.STOP_WAKE_GUARD"
+        const val ACTION_WAKE_GLOW = "com.lisa.ai.action.WAKE_GLOW"
         private const val PREFS_NAME = "lisa_wake_guard_prefs"
         private const val KEY_ENABLED = "wake_guard_enabled"
 
@@ -76,6 +109,13 @@ class LisaWakeForegroundService : Service() {
 
         fun setEnabled(context: Context, enabled: Boolean) {
             safeSetEnabled(context, enabled)
+        }
+
+        fun triggerWakeGlow(context: Context) {
+            val intent = Intent(context, LisaWakeForegroundService::class.java).apply {
+                action = ACTION_WAKE_GLOW
+            }
+            runCatching { context.startService(intent) }
         }
 
         fun safeSetEnabled(context: Context, enabled: Boolean): Result<Unit> = runCatching {

@@ -34,6 +34,16 @@ class LisaVoiceController(
     private val _isListening = MutableStateFlow(false)
     val isListening: StateFlow<Boolean> = _isListening.asStateFlow()
 
+    @Volatile
+    var isSpeakingNow: Boolean = false
+        private set
+
+    @Volatile
+    private var onUserInterrupt: (() -> Unit)? = null
+
+    @Volatile
+    private var onWakePhrase: (() -> Unit)? = null
+
     private var speechRecognizer: SpeechRecognizer? = null
     private var ttsReady = false
     private var released = false
@@ -49,17 +59,20 @@ class LisaVoiceController(
                     tts.setOnUtteranceProgressListener(object : UtteranceProgressListener() {
                         override fun onStart(utteranceId: String?) {
                             _isSpeaking.value = true
+                            isSpeakingNow = true
                             onEvent(LisaVoiceEvent.SpeakingStarted)
                         }
 
                         override fun onDone(utteranceId: String?) {
                             _isSpeaking.value = false
+                            isSpeakingNow = false
                             onEvent(LisaVoiceEvent.SpeakingFinished)
                         }
 
                         @Deprecated("Deprecated in Java")
                         override fun onError(utteranceId: String?) {
                             _isSpeaking.value = false
+                            isSpeakingNow = false
                             onEvent(LisaVoiceEvent.Error("TTS playback error"))
                         }
                     })
@@ -96,7 +109,9 @@ class LisaVoiceController(
                 bargeIn()
             }
 
-            override fun onRmsChanged(rmsdB: Float) = Unit
+            override fun onRmsChanged(rmsdB: Float) {
+                handleUserSpeechDetected(rmsdB)
+            }
             override fun onBufferReceived(buffer: ByteArray?) = Unit
             override fun onEndOfSpeech() {
                 _isListening.value = false
@@ -167,19 +182,43 @@ class LisaVoiceController(
             putString(TextToSpeech.Engine.KEY_PARAM_UTTERANCE_ID, utteranceId)
         }
         _isSpeaking.value = true
+        isSpeakingNow = true
         tts.speak(clean, TextToSpeech.QUEUE_FLUSH, params, utteranceId)
     }
 
-    fun stopSpeaking() {
-        if (ttsReady && tts.isSpeaking) {
-            tts.stop()
-        }
+    fun bindCallbacks(
+        onInterrupt: () -> Unit,
+        onWakeWord: () -> Unit,
+    ) {
+        onUserInterrupt = onInterrupt
+        onWakePhrase = onWakeWord
+    }
+
+    fun stopSpeakingImmediately() {
+        isSpeakingNow = false
         _isSpeaking.value = false
+        runCatching { tts.stop() }
+    }
+
+    fun handleUserSpeechDetected(rmsDb: Float) {
+        if (isSpeakingNow && rmsDb > 2.5f) {
+            stopSpeakingImmediately()
+            onUserInterrupt?.invoke()
+        }
+    }
+
+    fun triggerWakeWordDetected() {
+        stopSpeakingImmediately()
+        onWakePhrase?.invoke()
+    }
+
+    fun stopSpeaking() {
+        stopSpeakingImmediately()
     }
 
     fun bargeIn() {
-        val wasSpeaking = _isSpeaking.value || (ttsReady && tts.isSpeaking)
-        stopSpeaking()
+        val wasSpeaking = _isSpeaking.value || isSpeakingNow || (ttsReady && tts.isSpeaking)
+        stopSpeakingImmediately()
         if (wasSpeaking) {
             onEvent(LisaVoiceEvent.Interrupted)
         }
@@ -189,6 +228,8 @@ class LisaVoiceController(
         released = true
         stopListening()
         stopSpeaking()
+        onUserInterrupt = null
+        onWakePhrase = null
         speechRecognizer?.destroy()
         speechRecognizer = null
         ttsReady = false

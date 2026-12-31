@@ -1,9 +1,12 @@
 package com.lisa.ai
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
+import android.provider.Settings
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -128,6 +131,24 @@ class MainActivity : ComponentActivity() {
             voiceController.applyPreset(resolveActiveVoicePreset())
             voiceController.speak(reply)
         }
+        voiceController.bindCallbacks(
+            onInterrupt = {
+                voiceEvent.value = null
+            },
+            onWakeWord = {
+                runOnUiThread {
+                    LisaWakeForegroundService.triggerWakeGlow(applicationContext)
+                    val hasMic = ContextCompat.checkSelfPermission(
+                        this,
+                        Manifest.permission.RECORD_AUDIO,
+                    ) == PackageManager.PERMISSION_GRANTED
+                    if (hasMic) {
+                        voiceEvent.value = null
+                        voiceController.startListening()
+                    }
+                }
+            },
+        )
 
         setContent {
             val isListening by voiceController.isListening.collectAsStateWithLifecycle()
@@ -621,11 +642,28 @@ fun LisaMayaTopBarAndGuard(
         )
     }
 
+    val requestOverlayPermission = {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+            !Settings.canDrawOverlays(context)
+        ) {
+            runCatching {
+                context.startActivity(
+                    Intent(
+                        Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                        Uri.parse("package:${context.packageName}"),
+                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
+                )
+            }
+        }
+        Unit
+    }
+
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { _ ->
         LisaWakeForegroundService.safeSetEnabled(context, true)
         wakeGuardEnabled = true
+        requestOverlayPermission()
         guardNotice = "Wake Guard ON (tap mic anytime as fallback)."
     }
 
@@ -643,6 +681,7 @@ fun LisaMayaTopBarAndGuard(
             } else {
                 LisaWakeForegroundService.safeSetEnabled(context, true)
                 wakeGuardEnabled = true
+                requestOverlayPermission()
                 guardNotice = "Wake Guard ON (foreground mic active)."
             }
         } else {
@@ -657,6 +696,12 @@ fun LisaMayaTopBarAndGuard(
             if (event == Lifecycle.Event.ON_RESUME) {
                 val synced = LisaWakeForegroundService.isEnabled(context)
                 wakeGuardEnabled = synced
+                if (synced &&
+                    (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
+                        Settings.canDrawOverlays(context))
+                ) {
+                    LisaWakeForegroundService.triggerWakeGlow(context)
+                }
                 guardNotice = if (synced) {
                     "Wake Guard ON (foreground mic active)."
                 } else {
@@ -742,6 +787,7 @@ fun LisaMayaTopBarAndGuard(
                             } else {
                                 LisaWakeForegroundService.safeSetEnabled(context, true)
                                 wakeGuardEnabled = true
+                                requestOverlayPermission()
                                 guardNotice = "Wake Guard ON (foreground mic active)."
                             }
                         },
