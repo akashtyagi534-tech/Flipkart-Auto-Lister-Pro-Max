@@ -1,0 +1,3264 @@
+{
+  "schemaVersion": 1,
+  "total": 150,
+  "generatedAt": "2026-12-31",
+  "skills": [
+    {
+      "id": "skill_001",
+      "title": "Gemini Live Voice",
+      "category": "VOICE_CHAT",
+      "mode": "RELAY",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 60,
+      "triggers": [
+        "baat",
+        "gemini",
+        "live",
+        "mode",
+        "voice",
+        "लाइव",
+        "वॉइस"
+      ],
+      "aliases": [
+        "live voice",
+        "live baat",
+        "voice mode",
+        "लाइव वॉइस"
+      ],
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    {
+      "id": "skill_002",
+      "title": "Wake Word Trigger",
+      "category": "VOICE_CHAT",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "jago",
+        "lisa",
+        "trigger",
+        "up",
+        "wake",
+        "word",
+        "जागो"
+      ],
+      "aliases": [
+        "wake word",
+        "wake up",
+        "jago",
+        "जागो",
+        "lisa wake"
+      ],
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    {
+      "id": "skill_003",
+      "title": "Mic Toggle",
+      "category": "VOICE_CHAT",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "band",
+        "chalu",
+        "mic",
+        "off",
+        "on",
+        "toggle",
+        "माइक"
+      ],
+      "aliases": [
+        "mic on",
+        "mic off",
+        "mic band",
+        "mic chalu",
+        "माइक"
+      ],
+      "permissions": [
+        "android.permission.RECORD_AUDIO"
+      ]
+    },
+    {
+      "id": "skill_004",
+      "title": "Interrupt Barge-in",
+      "category": "VOICE_CHAT",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "barge",
+        "chup",
+        "in",
+        "interrupt",
+        "karo",
+        "ruko",
+        "stop",
+        "talking",
+        "रुको"
+      ],
+      "aliases": [
+        "barge in",
+        "chup karo",
+        "stop talking",
+        "ruko",
+        "रुको"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_005",
+      "title": "Typed & Home Chat",
+      "category": "VOICE_CHAT",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "baat",
+        "chat",
+        "home",
+        "karo",
+        "text",
+        "typed",
+        "typing"
+      ],
+      "aliases": [
+        "chat",
+        "typing",
+        "text chat",
+        "baat karo"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_006",
+      "title": "Offline Commands",
+      "category": "VOICE_CHAT",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "bina",
+        "command",
+        "commands",
+        "internet",
+        "offline",
+        "इंटरनेट",
+        "बिना"
+      ],
+      "aliases": [
+        "offline command",
+        "offline",
+        "bina internet",
+        "बिना इंटरनेट"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_007",
+      "title": "Hinglish Persona",
+      "category": "VOICE_CHAT",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "hindi",
+        "hinglish",
+        "persona",
+        "हिंग्लिश",
+        "हिंदी"
+      ],
+      "aliases": [
+        "hinglish",
+        "hindi",
+        "हिंदी",
+        "हिंग्लिश"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_008",
+      "title": "Multi Personalities",
+      "category": "VOICE_CHAT",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "multi",
+        "persona",
+        "personalities",
+        "personality",
+        "vyaktitva"
+      ],
+      "aliases": [
+        "personality",
+        "persona",
+        "vyaktitva"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_009",
+      "title": "Language Switch",
+      "category": "VOICE_CHAT",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "bhasha",
+        "change",
+        "language",
+        "switch",
+        "भाषा"
+      ],
+      "aliases": [
+        "language",
+        "bhasha",
+        "भाषा",
+        "language change"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_010",
+      "title": "Honesty Mode",
+      "category": "VOICE_CHAT",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "bolo",
+        "honesty",
+        "imandaar",
+        "mode",
+        "sach"
+      ],
+      "aliases": [
+        "honesty",
+        "sach bolo",
+        "imandaar"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_011",
+      "title": "Noise Guard",
+      "category": "VOICE_CHAT",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "guard",
+        "noise",
+        "shor",
+        "शोर"
+      ],
+      "aliases": [
+        "noise",
+        "shor",
+        "शोर"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_012",
+      "title": "Living Avatar Rig",
+      "category": "AVATAR_UI",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "avatar",
+        "dikhao",
+        "living",
+        "rig",
+        "एवतार"
+      ],
+      "aliases": [
+        "living avatar",
+        "avatar dikhao",
+        "avatar",
+        "एवतार"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_013",
+      "title": "13 Moods Engine",
+      "category": "AVATAR_UI",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "13",
+        "emotion",
+        "engine",
+        "mood",
+        "moods",
+        "मूड"
+      ],
+      "aliases": [
+        "mood",
+        "emotion",
+        "moods",
+        "मूड"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_014",
+      "title": "Floating Pill",
+      "category": "AVATAR_UI",
+      "mode": "ACCESSIBILITY",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 65,
+      "triggers": [
+        "button",
+        "floating",
+        "pill"
+      ],
+      "aliases": [
+        "floating pill",
+        "floating button",
+        "floating"
+      ],
+      "permissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
+    },
+    {
+      "id": "skill_015",
+      "title": "Overlay Assistant",
+      "category": "AVATAR_UI",
+      "mode": "ACCESSIBILITY",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 65,
+      "triggers": [
+        "assistant",
+        "overlay",
+        "screen"
+      ],
+      "aliases": [
+        "overlay",
+        "screen overlay"
+      ],
+      "permissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW"
+      ]
+    },
+    {
+      "id": "skill_016",
+      "title": "Motion Choreography",
+      "category": "AVATAR_UI",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "animate",
+        "choreography",
+        "dance",
+        "motion",
+        "naach",
+        "नाच"
+      ],
+      "aliases": [
+        "motion",
+        "dance",
+        "naach",
+        "नाच",
+        "animate"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_017",
+      "title": "Orb Fallback",
+      "category": "AVATAR_UI",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "dikhao",
+        "fallback",
+        "mode",
+        "orb"
+      ],
+      "aliases": [
+        "orb",
+        "orb dikhao",
+        "orb mode"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_018",
+      "title": "Emotion Chip",
+      "category": "AVATAR_UI",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "chip",
+        "emotion"
+      ],
+      "aliases": [
+        "emotion chip"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_019",
+      "title": "Theme Sync",
+      "category": "AVATAR_UI",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "badlo",
+        "rang",
+        "sync",
+        "theme"
+      ],
+      "aliases": [
+        "theme",
+        "theme badlo",
+        "rang"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_020",
+      "title": "Camera Framing",
+      "category": "AVATAR_UI",
+      "mode": "STUB",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 30,
+      "triggers": [
+        "camera",
+        "frame",
+        "framing"
+      ],
+      "aliases": [
+        "camera frame",
+        "framing"
+      ],
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
+    },
+    {
+      "id": "skill_021",
+      "title": "Expression Lock",
+      "category": "AVATAR_UI",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "bhav",
+        "chehra",
+        "expression",
+        "lock"
+      ],
+      "aliases": [
+        "expression",
+        "chehra lock",
+        "bhav"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_022",
+      "title": "Lip Sync Driver",
+      "category": "AVATAR_UI",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "driver",
+        "hont",
+        "lip",
+        "lipsync",
+        "sync",
+        "होंठ"
+      ],
+      "aliases": [
+        "lip sync",
+        "lipsync",
+        "hont",
+        "होंठ"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_023",
+      "title": "Auto Memory",
+      "category": "MEMORY",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "auto",
+        "memory",
+        "rakho",
+        "remember",
+        "yaad",
+        "याद",
+        "रखो"
+      ],
+      "aliases": [
+        "auto memory",
+        "yaad rakho",
+        "remember",
+        "याद रखो"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_024",
+      "title": "Manual Memory",
+      "category": "MEMORY",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "karo",
+        "manual",
+        "memory",
+        "note",
+        "save",
+        "yaad"
+      ],
+      "aliases": [
+        "memory save",
+        "save memory",
+        "note yaad",
+        "yaad karo"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_025",
+      "title": "Edit Delete Memory",
+      "category": "MEMORY",
+      "mode": "NATIVE",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 85,
+      "triggers": [
+        "bhool",
+        "delete",
+        "edit",
+        "jao",
+        "memory",
+        "mitao",
+        "yaad"
+      ],
+      "aliases": [
+        "memory delete",
+        "memory edit",
+        "yaad mitao",
+        "bhool jao"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_026",
+      "title": "Memory Search",
+      "category": "MEMORY",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "dhoondo",
+        "kya",
+        "memory",
+        "search",
+        "yaad"
+      ],
+      "aliases": [
+        "memory search",
+        "yaad dhoondo",
+        "kya yaad",
+        "search memory"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_027",
+      "title": "Name Personalisation",
+      "category": "MEMORY",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "mera",
+        "naam",
+        "name",
+        "personalisation"
+      ],
+      "aliases": [
+        "mera naam",
+        "name personalisation",
+        "naam"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_028",
+      "title": "Study Mode",
+      "category": "MEMORY",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "mode",
+        "padhai",
+        "study",
+        "पढ़ाई"
+      ],
+      "aliases": [
+        "study",
+        "padhai",
+        "पढ़ाई",
+        "study mode"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_029",
+      "title": "Goal Tracker",
+      "category": "MEMORY",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "goal",
+        "lakshya",
+        "target",
+        "tracker",
+        "लक्ष्य"
+      ],
+      "aliases": [
+        "goal",
+        "target",
+        "lakshya",
+        "लक्ष्य"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_030",
+      "title": "Preference Vault",
+      "category": "MEMORY",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "pasand",
+        "preference",
+        "vault",
+        "पसंद"
+      ],
+      "aliases": [
+        "preference",
+        "pasand",
+        "पसंद"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_031",
+      "title": "Context Pin",
+      "category": "MEMORY",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "context",
+        "pin",
+        "yaad"
+      ],
+      "aliases": [
+        "context pin",
+        "pin context",
+        "yaad pin"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_032",
+      "title": "Session Recap",
+      "category": "MEMORY",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "chat",
+        "recap",
+        "session",
+        "summary"
+      ],
+      "aliases": [
+        "recap",
+        "session summary",
+        "chat summary"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_033",
+      "title": "Memory Export",
+      "category": "MEMORY",
+      "mode": "NATIVE",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 85,
+      "triggers": [
+        "export",
+        "memory",
+        "yaad"
+      ],
+      "aliases": [
+        "memory export",
+        "export memory",
+        "yaad export"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_034",
+      "title": "WhatsApp Draft",
+      "category": "COMMUNICATION",
+      "mode": "INTENT",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 75,
+      "triggers": [
+        "draft",
+        "message",
+        "wa",
+        "whatsapp",
+        "व्हाट्सएप"
+      ],
+      "aliases": [
+        "whatsapp",
+        "wa message",
+        "व्हाट्सएप",
+        "whatsapp draft"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_035",
+      "title": "SMS Read Guard",
+      "category": "COMMUNICATION",
+      "mode": "STUB",
+      "risk": "BLOCKED",
+      "defaultEnabled": false,
+      "priority": 10,
+      "triggers": [
+        "guard",
+        "message",
+        "padho",
+        "read",
+        "sms"
+      ],
+      "aliases": [
+        "sms padho",
+        "read sms",
+        "message padho"
+      ],
+      "permissions": [
+        "android.permission.READ_SMS",
+        "android.permission.RECEIVE_SMS"
+      ]
+    },
+    {
+      "id": "skill_036",
+      "title": "SMS Send Confirm",
+      "category": "COMMUNICATION",
+      "mode": "INTENT",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 75,
+      "triggers": [
+        "bhejo",
+        "confirm",
+        "karo",
+        "message",
+        "send",
+        "sms",
+        "text",
+        "एसएमएस"
+      ],
+      "aliases": [
+        "sms bhejo",
+        "message bhejo",
+        "text karo",
+        "एसएमएस"
+      ],
+      "permissions": [
+        "android.permission.SEND_SMS"
+      ]
+    },
+    {
+      "id": "skill_037",
+      "title": "Email Compose",
+      "category": "COMMUNICATION",
+      "mode": "INTENT",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 75,
+      "triggers": [
+        "compose",
+        "email",
+        "likho",
+        "mail",
+        "ईमेल"
+      ],
+      "aliases": [
+        "email",
+        "mail likho",
+        "ईमेल",
+        "compose mail"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_038",
+      "title": "Dialer Intent",
+      "category": "COMMUNICATION",
+      "mode": "INTENT",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 75,
+      "triggers": [
+        "call",
+        "dial",
+        "dialer",
+        "intent",
+        "karo",
+        "phone",
+        "कॉल"
+      ],
+      "aliases": [
+        "dial",
+        "call karo",
+        "phone karo",
+        "कॉल",
+        "dialer"
+      ],
+      "permissions": [
+        "android.permission.CALL_PHONE"
+      ]
+    },
+    {
+      "id": "skill_039",
+      "title": "Call Log View",
+      "category": "COMMUNICATION",
+      "mode": "STUB",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 25,
+      "triggers": [
+        "call",
+        "history",
+        "list",
+        "log",
+        "view"
+      ],
+      "aliases": [
+        "call log",
+        "call history",
+        "call list"
+      ],
+      "permissions": [
+        "android.permission.READ_CALL_LOG"
+      ]
+    },
+    {
+      "id": "skill_040",
+      "title": "Contact Lookup",
+      "category": "COMMUNICATION",
+      "mode": "STUB",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 25,
+      "triggers": [
+        "contact",
+        "dhoondo",
+        "lookup",
+        "number",
+        "sampark",
+        "संपर्क"
+      ],
+      "aliases": [
+        "contact",
+        "number dhoondo",
+        "sampark",
+        "संपर्क"
+      ],
+      "permissions": [
+        "android.permission.READ_CONTACTS"
+      ]
+    },
+    {
+      "id": "skill_041",
+      "title": "Conference Hook",
+      "category": "COMMUNICATION",
+      "mode": "STUB",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 25,
+      "triggers": [
+        "call",
+        "conference",
+        "group",
+        "hook"
+      ],
+      "aliases": [
+        "conference",
+        "group call"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_042",
+      "title": "Spam Call Flag",
+      "category": "COMMUNICATION",
+      "mode": "STUB",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 30,
+      "triggers": [
+        "call",
+        "flag",
+        "spam"
+      ],
+      "aliases": [
+        "spam call",
+        "spam flag"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_043",
+      "title": "Missed Callback",
+      "category": "COMMUNICATION",
+      "mode": "INTENT",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 75,
+      "triggers": [
+        "call",
+        "callback",
+        "karo",
+        "missed",
+        "wapas"
+      ],
+      "aliases": [
+        "missed call",
+        "callback",
+        "wapas call karo"
+      ],
+      "permissions": [
+        "android.permission.CALL_PHONE"
+      ]
+    },
+    {
+      "id": "skill_044",
+      "title": "Auto Reply Rule",
+      "category": "COMMUNICATION",
+      "mode": "STUB",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 25,
+      "triggers": [
+        "auto",
+        "jawab",
+        "reply",
+        "rule"
+      ],
+      "aliases": [
+        "auto reply",
+        "auto jawab"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_045",
+      "title": "Media Play Pause",
+      "category": "MEDIA_DEVICE",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "chalao",
+        "gaana",
+        "media",
+        "music",
+        "pause",
+        "play",
+        "stop",
+        "गाना"
+      ],
+      "aliases": [
+        "play",
+        "pause",
+        "music play",
+        "gaana chalao",
+        "stop music",
+        "गाना"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_046",
+      "title": "Volume Control",
+      "category": "MEDIA_DEVICE",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "awaaz",
+        "badhao",
+        "control",
+        "kam",
+        "volume",
+        "आवाज"
+      ],
+      "aliases": [
+        "volume",
+        "awaaz kam",
+        "awaaz badhao",
+        "आवाज"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_047",
+      "title": "Alarm Clock Intent",
+      "category": "MEDIA_DEVICE",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "alarm",
+        "clock",
+        "intent",
+        "lagao",
+        "अलार्म"
+      ],
+      "aliases": [
+        "alarm",
+        "alarm lagao",
+        "अलार्म"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_048",
+      "title": "Timer Shortcut",
+      "category": "MEDIA_DEVICE",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "shortcut",
+        "timer",
+        "टाइमर"
+      ],
+      "aliases": [
+        "timer",
+        "टाइमर"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_049",
+      "title": "Battery Status",
+      "category": "MEDIA_DEVICE",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "battery",
+        "charge",
+        "status",
+        "बैटरी"
+      ],
+      "aliases": [
+        "battery",
+        "charge",
+        "बैटरी"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_050",
+      "title": "Wi-Fi Settings",
+      "category": "MEDIA_DEVICE",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "fi",
+        "internet",
+        "settings",
+        "wi",
+        "wifi",
+        "वाईफाई"
+      ],
+      "aliases": [
+        "wifi",
+        "wi-fi",
+        "वाईफाई",
+        "internet settings",
+        "wifi settings"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_051",
+      "title": "Bluetooth Settings",
+      "category": "MEDIA_DEVICE",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "bluetooth",
+        "settings",
+        "ब्लूटूथ"
+      ],
+      "aliases": [
+        "bluetooth",
+        "ब्लूटूथ"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_052",
+      "title": "Accessibility Settings",
+      "category": "MEDIA_DEVICE",
+      "mode": "INTENT",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 75,
+      "triggers": [
+        "accessibility",
+        "settings",
+        "सुगम्यता"
+      ],
+      "aliases": [
+        "accessibility",
+        "सुगम्यता"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_053",
+      "title": "Flashlight Hook",
+      "category": "MEDIA_DEVICE",
+      "mode": "STUB",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 30,
+      "triggers": [
+        "flashlight",
+        "hook",
+        "torch",
+        "टॉर्च"
+      ],
+      "aliases": [
+        "flashlight",
+        "torch",
+        "टॉर्च"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_054",
+      "title": "Storage Info",
+      "category": "MEDIA_DEVICE",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "full",
+        "info",
+        "jagah",
+        "memory",
+        "storage",
+        "स्टोरेज"
+      ],
+      "aliases": [
+        "storage",
+        "jagah",
+        "स्टोरेज",
+        "memory full"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_055",
+      "title": "Dark Mode Sync",
+      "category": "MEDIA_DEVICE",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "dark",
+        "mode",
+        "sync",
+        "theme",
+        "मोड",
+        "रात"
+      ],
+      "aliases": [
+        "dark mode",
+        "dark theme",
+        "रात मोड"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_056",
+      "title": "File Picker",
+      "category": "FILES_PHOTOS",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "file",
+        "files",
+        "kholo",
+        "picker",
+        "फाइल"
+      ],
+      "aliases": [
+        "file",
+        "file kholo",
+        "फाइल",
+        "files"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_057",
+      "title": "Share Sheet",
+      "category": "FILES_PHOTOS",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "bhejo",
+        "karo",
+        "share",
+        "sheet",
+        "साझा"
+      ],
+      "aliases": [
+        "share",
+        "bhejo",
+        "साझा",
+        "share karo"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_058",
+      "title": "ZIP Inspector",
+      "category": "FILES_PHOTOS",
+      "mode": "STUB",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 30,
+      "triggers": [
+        "inspector",
+        "unzip",
+        "zip",
+        "जिप"
+      ],
+      "aliases": [
+        "zip",
+        "unzip",
+        "जिप"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_059",
+      "title": "PDF Merger Hook",
+      "category": "FILES_PHOTOS",
+      "mode": "STUB",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 30,
+      "triggers": [
+        "hook",
+        "jodo",
+        "merge",
+        "merger",
+        "pdf"
+      ],
+      "aliases": [
+        "pdf merge",
+        "pdf jodo"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_060",
+      "title": "Camera Launch",
+      "category": "FILES_PHOTOS",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "camera",
+        "kheecho",
+        "launch",
+        "photo",
+        "selfie",
+        "कैमरा"
+      ],
+      "aliases": [
+        "camera",
+        "selfie",
+        "photo kheecho",
+        "कैमरा"
+      ],
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
+    },
+    {
+      "id": "skill_061",
+      "title": "OCR Hook",
+      "category": "FILES_PHOTOS",
+      "mode": "RELAY",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 60,
+      "triggers": [
+        "hook",
+        "ocr",
+        "photo",
+        "scan",
+        "se",
+        "text"
+      ],
+      "aliases": [
+        "ocr",
+        "scan text",
+        "photo se text"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_062",
+      "title": "Duplicate Finder",
+      "category": "FILES_PHOTOS",
+      "mode": "STUB",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 25,
+      "triggers": [
+        "duplicate",
+        "finder",
+        "photo",
+        "same"
+      ],
+      "aliases": [
+        "duplicate",
+        "same photo"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_063",
+      "title": "Gallery Browse",
+      "category": "FILES_PHOTOS",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "album",
+        "browse",
+        "gallery",
+        "photos",
+        "तस्वीरें"
+      ],
+      "aliases": [
+        "gallery",
+        "photos",
+        "तस्वीरें",
+        "album"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_064",
+      "title": "Backup Archive",
+      "category": "FILES_PHOTOS",
+      "mode": "NATIVE",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 85,
+      "triggers": [
+        "archive",
+        "backup",
+        "बैकअप"
+      ],
+      "aliases": [
+        "backup",
+        "बैकअप"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_065",
+      "title": "Restore Archive",
+      "category": "FILES_PHOTOS",
+      "mode": "NATIVE",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 85,
+      "triggers": [
+        "archive",
+        "backup",
+        "restore",
+        "लाओ",
+        "वापस"
+      ],
+      "aliases": [
+        "restore",
+        "वापस लाओ",
+        "restore backup"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_066",
+      "title": "Doc Summary",
+      "category": "FILES_PHOTOS",
+      "mode": "RELAY",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 60,
+      "triggers": [
+        "doc",
+        "document",
+        "pdf",
+        "summary"
+      ],
+      "aliases": [
+        "doc summary",
+        "document summary",
+        "pdf summary"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_067",
+      "title": "Deep Research",
+      "category": "SMART_AI",
+      "mode": "RELAY",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 60,
+      "triggers": [
+        "deep",
+        "research",
+        "shodh"
+      ],
+      "aliases": [
+        "deep research",
+        "research",
+        "shodh"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_068",
+      "title": "Web Builder Prompt",
+      "category": "SMART_AI",
+      "mode": "RELAY",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 60,
+      "triggers": [
+        "banao",
+        "builder",
+        "prompt",
+        "web",
+        "website"
+      ],
+      "aliases": [
+        "web builder",
+        "website banao",
+        "website"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_069",
+      "title": "Writer Mode",
+      "category": "SMART_AI",
+      "mode": "RELAY",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 60,
+      "triggers": [
+        "article",
+        "likho",
+        "mode",
+        "write",
+        "writer"
+      ],
+      "aliases": [
+        "writer",
+        "write",
+        "likho",
+        "article"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_070",
+      "title": "Translator",
+      "category": "SMART_AI",
+      "mode": "RELAY",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 60,
+      "triggers": [
+        "anuvad",
+        "translate",
+        "translator",
+        "अनुवाद"
+      ],
+      "aliases": [
+        "translate",
+        "anuvad",
+        "अनुवाद"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_071",
+      "title": "Resume Helper",
+      "category": "SMART_AI",
+      "mode": "RELAY",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 60,
+      "triggers": [
+        "cv",
+        "helper",
+        "resume",
+        "बायोडाटा"
+      ],
+      "aliases": [
+        "resume",
+        "cv",
+        "बायोडाटा"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_072",
+      "title": "Vision Q&A",
+      "category": "SMART_AI",
+      "mode": "RELAY",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 60,
+      "triggers": [
+        "dekho",
+        "image",
+        "photo",
+        "qna",
+        "vision"
+      ],
+      "aliases": [
+        "vision",
+        "image qna",
+        "photo dekho"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_073",
+      "title": "Clipboard Helper",
+      "category": "SMART_AI",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "clipboard",
+        "copy",
+        "helper",
+        "paste"
+      ],
+      "aliases": [
+        "clipboard",
+        "copy paste"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_074",
+      "title": "Tutor Mode",
+      "category": "SMART_AI",
+      "mode": "RELAY",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 60,
+      "triggers": [
+        "mode",
+        "padhao",
+        "samjhao",
+        "teacher",
+        "tutor",
+        "ट्यूटर"
+      ],
+      "aliases": [
+        "tutor",
+        "samjhao",
+        "teacher",
+        "ट्यूटर",
+        "padhao"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_075",
+      "title": "Interview Prep",
+      "category": "SMART_AI",
+      "mode": "RELAY",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 60,
+      "triggers": [
+        "interview",
+        "prep",
+        "इंटरव्यू"
+      ],
+      "aliases": [
+        "interview",
+        "interview prep",
+        "इंटरव्यू"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_076",
+      "title": "Mission Planner",
+      "category": "SMART_AI",
+      "mode": "RELAY",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 55,
+      "triggers": [
+        "banao",
+        "mission",
+        "plan",
+        "planner"
+      ],
+      "aliases": [
+        "mission",
+        "plan banao",
+        "planner"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_077",
+      "title": "Code Reviewer",
+      "category": "SMART_AI",
+      "mode": "RELAY",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 60,
+      "triggers": [
+        "check",
+        "code",
+        "review",
+        "reviewer",
+        "कोड"
+      ],
+      "aliases": [
+        "code review",
+        "code check",
+        "कोड"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_078",
+      "title": "Notification Listener",
+      "category": "NOTIFICATIONS",
+      "mode": "ACCESSIBILITY",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 65,
+      "triggers": [
+        "listener",
+        "notification",
+        "notifications",
+        "सूचना"
+      ],
+      "aliases": [
+        "notifications",
+        "notification",
+        "सूचना"
+      ],
+      "permissions": [
+        "android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"
+      ]
+    },
+    {
+      "id": "skill_079",
+      "title": "OTP Shield",
+      "category": "NOTIFICATIONS",
+      "mode": "NATIVE",
+      "risk": "BLOCKED",
+      "defaultEnabled": false,
+      "priority": 70,
+      "triggers": [
+        "batao",
+        "otp",
+        "shield",
+        "ओटीपी"
+      ],
+      "aliases": [
+        "otp",
+        "otp batao",
+        "ओटीपी"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_080",
+      "title": "Smart Digest",
+      "category": "NOTIFICATIONS",
+      "mode": "RELAY",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 60,
+      "triggers": [
+        "digest",
+        "notification",
+        "smart",
+        "summary"
+      ],
+      "aliases": [
+        "digest",
+        "notification summary"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_081",
+      "title": "App Mute Rules",
+      "category": "NOTIFICATIONS",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "app",
+        "mute",
+        "rules"
+      ],
+      "aliases": [
+        "app mute",
+        "mute app"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_082",
+      "title": "Reminder Queue",
+      "category": "NOTIFICATIONS",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "dilao",
+        "queue",
+        "reminder",
+        "yaad",
+        "रिमाइंडर"
+      ],
+      "aliases": [
+        "reminder",
+        "yaad dilao",
+        "रिमाइंडर"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_083",
+      "title": "Urgent Filter",
+      "category": "NOTIFICATIONS",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "filter",
+        "important",
+        "notification",
+        "urgent"
+      ],
+      "aliases": [
+        "urgent",
+        "important notification"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_084",
+      "title": "Reply Suggestion",
+      "category": "NOTIFICATIONS",
+      "mode": "RELAY",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 55,
+      "triggers": [
+        "jawab",
+        "reply",
+        "suggest",
+        "suggestion"
+      ],
+      "aliases": [
+        "reply suggestion",
+        "jawab suggest"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_085",
+      "title": "Quiet Hours",
+      "category": "NOTIFICATIONS",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "disturb",
+        "dnd",
+        "do",
+        "hours",
+        "not",
+        "quiet"
+      ],
+      "aliases": [
+        "quiet hours",
+        "do not disturb",
+        "dnd"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_086",
+      "title": "Dismiss Batch",
+      "category": "NOTIFICATIONS",
+      "mode": "STUB",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 25,
+      "triggers": [
+        "all",
+        "batch",
+        "dismiss",
+        "hatao",
+        "sab"
+      ],
+      "aliases": [
+        "dismiss all",
+        "sab hatao"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_087",
+      "title": "Missed Alert Log",
+      "category": "NOTIFICATIONS",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "alert",
+        "log",
+        "missed"
+      ],
+      "aliases": [
+        "missed alert",
+        "alert log"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_088",
+      "title": "Digest Export",
+      "category": "NOTIFICATIONS",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "digest",
+        "export"
+      ],
+      "aliases": [
+        "digest export"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_089",
+      "title": "SOS Dialer",
+      "category": "SAFETY_SECURITY",
+      "mode": "INTENT",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 75,
+      "triggers": [
+        "bachao",
+        "call",
+        "dialer",
+        "emergency",
+        "sos",
+        "मदद"
+      ],
+      "aliases": [
+        "sos",
+        "emergency",
+        "bachao",
+        "मदद",
+        "emergency call"
+      ],
+      "permissions": [
+        "android.permission.CALL_PHONE"
+      ]
+    },
+    {
+      "id": "skill_090",
+      "title": "Emergency Contacts",
+      "category": "SAFETY_SECURITY",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "contact",
+        "contacts",
+        "emergency",
+        "number"
+      ],
+      "aliases": [
+        "emergency contact",
+        "emergency number"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_091",
+      "title": "Scam Text Guard",
+      "category": "SAFETY_SECURITY",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "dhokha",
+        "fraud",
+        "guard",
+        "scam",
+        "text",
+        "धोखा"
+      ],
+      "aliases": [
+        "scam",
+        "fraud",
+        "dhokha",
+        "धोखा"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_092",
+      "title": "Password Block",
+      "category": "SAFETY_SECURITY",
+      "mode": "NATIVE",
+      "risk": "BLOCKED",
+      "defaultEnabled": false,
+      "priority": 70,
+      "triggers": [
+        "block",
+        "password",
+        "पासवर्ड"
+      ],
+      "aliases": [
+        "password",
+        "पासवर्ड"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_093",
+      "title": "PIN Guard",
+      "category": "SAFETY_SECURITY",
+      "mode": "NATIVE",
+      "risk": "BLOCKED",
+      "defaultEnabled": false,
+      "priority": 70,
+      "triggers": [
+        "app",
+        "guard",
+        "pin",
+        "पिन"
+      ],
+      "aliases": [
+        "pin",
+        "पिन",
+        "app pin"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_094",
+      "title": "App Lock Settings",
+      "category": "SAFETY_SECURITY",
+      "mode": "INTENT",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 75,
+      "triggers": [
+        "app",
+        "lock",
+        "settings"
+      ],
+      "aliases": [
+        "app lock",
+        "app lock settings"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_095",
+      "title": "Privacy Audit",
+      "category": "SAFETY_SECURITY",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "audit",
+        "check",
+        "privacy"
+      ],
+      "aliases": [
+        "privacy audit",
+        "privacy check"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_096",
+      "title": "Intruder Photo Stub",
+      "category": "SAFETY_SECURITY",
+      "mode": "STUB",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 25,
+      "triggers": [
+        "intruder",
+        "photo",
+        "stub"
+      ],
+      "aliases": [
+        "intruder",
+        "intruder photo"
+      ],
+      "permissions": [
+        "android.permission.CAMERA"
+      ]
+    },
+    {
+      "id": "skill_097",
+      "title": "Lost Mode Checklist",
+      "category": "SAFETY_SECURITY",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "checklist",
+        "gaya",
+        "kho",
+        "lost",
+        "mode",
+        "phone"
+      ],
+      "aliases": [
+        "lost mode",
+        "phone kho gaya",
+        "lost phone"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_098",
+      "title": "Safe Wipe Guard",
+      "category": "SAFETY_SECURITY",
+      "mode": "NATIVE",
+      "risk": "BLOCKED",
+      "defaultEnabled": false,
+      "priority": 70,
+      "triggers": [
+        "data",
+        "guard",
+        "mitao",
+        "safe",
+        "wipe"
+      ],
+      "aliases": [
+        "wipe",
+        "safe wipe",
+        "data mitao"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_099",
+      "title": "Permission Check",
+      "category": "SAFETY_SECURITY",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "check",
+        "permission",
+        "अनुमति"
+      ],
+      "aliases": [
+        "permission",
+        "permission check",
+        "अनुमति"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_100",
+      "title": "Google Search Intent",
+      "category": "MAPS_TRAVEL",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "google",
+        "intent",
+        "khojo",
+        "search",
+        "खोजो"
+      ],
+      "aliases": [
+        "search",
+        "google",
+        "khojo",
+        "खोजो",
+        "google search"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_101",
+      "title": "Maps Navigation",
+      "category": "MAPS_TRAVEL",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "directions",
+        "maps",
+        "navigate",
+        "navigation",
+        "raasta",
+        "रास्ता"
+      ],
+      "aliases": [
+        "maps",
+        "navigate",
+        "raasta",
+        "रास्ता",
+        "directions",
+        "navigation"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_102",
+      "title": "Nearby Places",
+      "category": "MAPS_TRAVEL",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "aas",
+        "nearby",
+        "paas",
+        "places",
+        "पास"
+      ],
+      "aliases": [
+        "nearby",
+        "aas paas",
+        "पास",
+        "nearby places"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_103",
+      "title": "Store Locator",
+      "category": "MAPS_TRAVEL",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "dhoondo",
+        "dukaan",
+        "locator",
+        "shop",
+        "store"
+      ],
+      "aliases": [
+        "store locator",
+        "dukaan dhoondo",
+        "shop"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_104",
+      "title": "Live Location Share",
+      "category": "MAPS_TRAVEL",
+      "mode": "INTENT",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 75,
+      "triggers": [
+        "bhejo",
+        "live",
+        "location",
+        "share"
+      ],
+      "aliases": [
+        "location share",
+        "live location",
+        "location bhejo"
+      ],
+      "permissions": [
+        "android.permission.ACCESS_FINE_LOCATION"
+      ]
+    },
+    {
+      "id": "skill_105",
+      "title": "Parking Pin",
+      "category": "MAPS_TRAVEL",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "gaadi",
+        "kahan",
+        "parking",
+        "pin"
+      ],
+      "aliases": [
+        "parking",
+        "parking pin",
+        "gaadi kahan"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_106",
+      "title": "Weather Relay",
+      "category": "MAPS_TRAVEL",
+      "mode": "RELAY",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 60,
+      "triggers": [
+        "mausam",
+        "relay",
+        "weather",
+        "मौसम"
+      ],
+      "aliases": [
+        "weather",
+        "mausam",
+        "मौसम"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_107",
+      "title": "Fuel Stop Query",
+      "category": "MAPS_TRAVEL",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "fuel",
+        "petrol",
+        "pump",
+        "query",
+        "stop"
+      ],
+      "aliases": [
+        "fuel",
+        "petrol pump",
+        "fuel stop"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_108",
+      "title": "Hospital Lookup",
+      "category": "MAPS_TRAVEL",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "aspatal",
+        "clinic",
+        "hospital",
+        "lookup",
+        "अस्पताल"
+      ],
+      "aliases": [
+        "hospital",
+        "aspatal",
+        "अस्पताल",
+        "clinic"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_109",
+      "title": "Trip Checklist",
+      "category": "MAPS_TRAVEL",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "checklist",
+        "travel",
+        "trip",
+        "yatra"
+      ],
+      "aliases": [
+        "trip",
+        "travel checklist",
+        "yatra"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_110",
+      "title": "Offline Map Stub",
+      "category": "MAPS_TRAVEL",
+      "mode": "STUB",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 30,
+      "triggers": [
+        "download",
+        "map",
+        "offline",
+        "stub"
+      ],
+      "aliases": [
+        "offline map",
+        "map download"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_111",
+      "title": "UPI Intent Pay",
+      "category": "PAYMENTS",
+      "mode": "INTENT",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 75,
+      "triggers": [
+        "bhejo",
+        "intent",
+        "karo",
+        "paisa",
+        "pay",
+        "payment",
+        "upi",
+        "पैसे"
+      ],
+      "aliases": [
+        "upi",
+        "payment",
+        "paisa bhejo",
+        "pay karo",
+        "पैसे",
+        "upi pay"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_112",
+      "title": "QR Scanner Launch",
+      "category": "PAYMENTS",
+      "mode": "INTENT",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 75,
+      "triggers": [
+        "launch",
+        "qr",
+        "scan",
+        "scanner"
+      ],
+      "aliases": [
+        "qr",
+        "qr scan",
+        "scan qr",
+        "scan"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_113",
+      "title": "Payee Bookmarks",
+      "category": "PAYMENTS",
+      "mode": "NATIVE",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 85,
+      "triggers": [
+        "beneficiary",
+        "bookmarks",
+        "payee",
+        "save"
+      ],
+      "aliases": [
+        "payee",
+        "payee save",
+        "beneficiary"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_114",
+      "title": "Receipt Log",
+      "category": "PAYMENTS",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "bill",
+        "log",
+        "receipt"
+      ],
+      "aliases": [
+        "receipt",
+        "receipt log",
+        "bill"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_115",
+      "title": "Auto Pay Block",
+      "category": "PAYMENTS",
+      "mode": "NATIVE",
+      "risk": "BLOCKED",
+      "defaultEnabled": false,
+      "priority": 70,
+      "triggers": [
+        "auto",
+        "autopay",
+        "block",
+        "pay"
+      ],
+      "aliases": [
+        "auto pay",
+        "autopay"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_116",
+      "title": "Spend Limit View",
+      "category": "PAYMENTS",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "kharch",
+        "limit",
+        "spend",
+        "view"
+      ],
+      "aliases": [
+        "spend limit",
+        "kharch limit"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_117",
+      "title": "Voice Confirm Gate",
+      "category": "PAYMENTS",
+      "mode": "NATIVE",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 85,
+      "triggers": [
+        "confirm",
+        "gate",
+        "voice"
+      ],
+      "aliases": [
+        "voice confirm",
+        "confirm gate"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_118",
+      "title": "Bank SMS Block",
+      "category": "PAYMENTS",
+      "mode": "NATIVE",
+      "risk": "BLOCKED",
+      "defaultEnabled": false,
+      "priority": 70,
+      "triggers": [
+        "bank",
+        "block",
+        "message",
+        "sms"
+      ],
+      "aliases": [
+        "bank sms",
+        "bank message"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_119",
+      "title": "Split Note",
+      "category": "PAYMENTS",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "bill",
+        "note",
+        "split"
+      ],
+      "aliases": [
+        "split",
+        "split note",
+        "bill split"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_120",
+      "title": "Refund Tracker",
+      "category": "PAYMENTS",
+      "mode": "STUB",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 30,
+      "triggers": [
+        "paisa",
+        "refund",
+        "track",
+        "tracker",
+        "wapas"
+      ],
+      "aliases": [
+        "refund",
+        "refund track",
+        "paisa wapas"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_121",
+      "title": "GitHub Web",
+      "category": "CONNECTORS",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "github",
+        "web"
+      ],
+      "aliases": [
+        "github"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_122",
+      "title": "Gmail Web",
+      "category": "CONNECTORS",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "gmail",
+        "web"
+      ],
+      "aliases": [
+        "gmail"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_123",
+      "title": "Drive Web",
+      "category": "CONNECTORS",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "drive",
+        "google",
+        "web"
+      ],
+      "aliases": [
+        "drive",
+        "google drive"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_124",
+      "title": "Notion Web",
+      "category": "CONNECTORS",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "notion",
+        "web"
+      ],
+      "aliases": [
+        "notion"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_125",
+      "title": "Slack Web",
+      "category": "CONNECTORS",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "slack",
+        "web"
+      ],
+      "aliases": [
+        "slack"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_126",
+      "title": "Discord Web",
+      "category": "CONNECTORS",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "discord",
+        "web"
+      ],
+      "aliases": [
+        "discord"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_127",
+      "title": "Dropbox Web",
+      "category": "CONNECTORS",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "dropbox",
+        "web"
+      ],
+      "aliases": [
+        "dropbox"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_128",
+      "title": "Canva Web",
+      "category": "CONNECTORS",
+      "mode": "INTENT",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 80,
+      "triggers": [
+        "canva",
+        "web"
+      ],
+      "aliases": [
+        "canva"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_129",
+      "title": "OAuth Bridge",
+      "category": "CONNECTORS",
+      "mode": "RELAY",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 55,
+      "triggers": [
+        "bridge",
+        "login",
+        "oauth"
+      ],
+      "aliases": [
+        "oauth",
+        "login bridge"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_130",
+      "title": "Webhook Tester",
+      "category": "CONNECTORS",
+      "mode": "STUB",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 25,
+      "triggers": [
+        "test",
+        "tester",
+        "webhook"
+      ],
+      "aliases": [
+        "webhook",
+        "webhook test"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_131",
+      "title": "Skill Store UI",
+      "category": "FUTURE_LAB",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "list",
+        "skill",
+        "skills",
+        "store",
+        "ui",
+        "स्किल"
+      ],
+      "aliases": [
+        "skill store",
+        "skills",
+        "skill list",
+        "स्किल"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_132",
+      "title": "Custom Skill JSON",
+      "category": "FUTURE_LAB",
+      "mode": "NATIVE",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 85,
+      "triggers": [
+        "custom",
+        "json",
+        "nayi",
+        "skill"
+      ],
+      "aliases": [
+        "custom skill",
+        "skill json",
+        "nayi skill"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_133",
+      "title": "Developer Key Ring",
+      "category": "FUTURE_LAB",
+      "mode": "NATIVE",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 85,
+      "triggers": [
+        "api",
+        "developer",
+        "key",
+        "ring"
+      ],
+      "aliases": [
+        "developer key",
+        "api key ring",
+        "developer"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_134",
+      "title": "Drive Mode",
+      "category": "FUTURE_LAB",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "drive",
+        "driving",
+        "gaadi",
+        "mode"
+      ],
+      "aliases": [
+        "drive mode",
+        "driving mode",
+        "gaadi mode"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_135",
+      "title": "Wear OS Bridge",
+      "category": "FUTURE_LAB",
+      "mode": "RELAY",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 55,
+      "triggers": [
+        "bridge",
+        "os",
+        "smartwatch",
+        "watch",
+        "wear"
+      ],
+      "aliases": [
+        "wear os",
+        "smartwatch",
+        "watch"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_136",
+      "title": "PC Sync Bridge",
+      "category": "FUTURE_LAB",
+      "mode": "RELAY",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 55,
+      "triggers": [
+        "bridge",
+        "computer",
+        "laptop",
+        "pc",
+        "sync"
+      ],
+      "aliases": [
+        "pc sync",
+        "laptop sync",
+        "computer sync"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_137",
+      "title": "Voice Clone Stub",
+      "category": "FUTURE_LAB",
+      "mode": "STUB",
+      "risk": "BLOCKED",
+      "defaultEnabled": false,
+      "priority": 10,
+      "triggers": [
+        "aawaz",
+        "clone",
+        "copy",
+        "stub",
+        "voice"
+      ],
+      "aliases": [
+        "voice clone",
+        "voice copy",
+        "aawaz copy"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_138",
+      "title": "XP & Streaks",
+      "category": "FUTURE_LAB",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "level",
+        "streak",
+        "streaks",
+        "xp"
+      ],
+      "aliases": [
+        "xp",
+        "streak",
+        "level"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_139",
+      "title": "Creator Planner",
+      "category": "FUTURE_LAB",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "content",
+        "creator",
+        "planner"
+      ],
+      "aliases": [
+        "creator",
+        "content planner",
+        "creator planner"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_140",
+      "title": "Game Coach",
+      "category": "FUTURE_LAB",
+      "mode": "RELAY",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 60,
+      "triggers": [
+        "coach",
+        "game",
+        "gaming"
+      ],
+      "aliases": [
+        "game coach",
+        "gaming",
+        "game"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_141",
+      "title": "Release Check",
+      "category": "ADMIN_SYSTEM",
+      "mode": "RELAY",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 60,
+      "triggers": [
+        "check",
+        "release",
+        "update",
+        "version"
+      ],
+      "aliases": [
+        "release check",
+        "update check",
+        "version"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_142",
+      "title": "Device Quota",
+      "category": "ADMIN_SYSTEM",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "device",
+        "limit",
+        "quota"
+      ],
+      "aliases": [
+        "device quota",
+        "device limit"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_143",
+      "title": "Crash Report View",
+      "category": "ADMIN_SYSTEM",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "crash",
+        "error",
+        "log",
+        "logs",
+        "report",
+        "view"
+      ],
+      "aliases": [
+        "crash report",
+        "crash logs",
+        "error log"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_144",
+      "title": "BYOK Key Status",
+      "category": "ADMIN_SYSTEM",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "api",
+        "byok",
+        "key",
+        "status"
+      ],
+      "aliases": [
+        "byok",
+        "api key status",
+        "key status"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_145",
+      "title": "Local Only Toggle",
+      "category": "ADMIN_SYSTEM",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "local",
+        "mode",
+        "offline",
+        "only",
+        "privacy",
+        "toggle"
+      ],
+      "aliases": [
+        "local only",
+        "offline only",
+        "privacy mode"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_146",
+      "title": "Privacy Log",
+      "category": "ADMIN_SYSTEM",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "data",
+        "log",
+        "privacy"
+      ],
+      "aliases": [
+        "privacy log",
+        "data log"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_147",
+      "title": "Reset Defaults",
+      "category": "ADMIN_SYSTEM",
+      "mode": "NATIVE",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 85,
+      "triggers": [
+        "defaults",
+        "karo",
+        "reset",
+        "settings"
+      ],
+      "aliases": [
+        "reset defaults",
+        "reset settings",
+        "reset karo"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_148",
+      "title": "Diagnostics Dump",
+      "category": "ADMIN_SYSTEM",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "debug",
+        "diagnostic",
+        "diagnostics",
+        "dump"
+      ],
+      "aliases": [
+        "diagnostics",
+        "debug dump",
+        "diagnostic"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_149",
+      "title": "Skill Audit",
+      "category": "ADMIN_SYSTEM",
+      "mode": "NATIVE",
+      "risk": "SAFE",
+      "defaultEnabled": true,
+      "priority": 90,
+      "triggers": [
+        "audit",
+        "check",
+        "skill"
+      ],
+      "aliases": [
+        "skill audit",
+        "skill check",
+        "audit"
+      ],
+      "permissions": []
+    },
+    {
+      "id": "skill_150",
+      "title": "Cache Clear",
+      "category": "ADMIN_SYSTEM",
+      "mode": "NATIVE",
+      "risk": "CONFIRM",
+      "defaultEnabled": true,
+      "priority": 85,
+      "triggers": [
+        "cache",
+        "clear",
+        "saaf"
+      ],
+      "aliases": [
+        "cache clear",
+        "cache saaf",
+        "clear cache"
+      ],
+      "permissions": []
+    }
+  ]
+}

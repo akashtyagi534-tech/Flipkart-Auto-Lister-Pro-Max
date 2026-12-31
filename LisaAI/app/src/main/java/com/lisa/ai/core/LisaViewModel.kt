@@ -16,6 +16,7 @@ import com.lisa.ai.skills.LisaSkillDefinition
 import com.lisa.ai.skills.LisaSkillItem
 import com.lisa.ai.skills.LisaSkillPromptBridge
 import com.lisa.ai.skills.LisaSkillsManifest
+import com.lisa.ai.skills.LisaProSkillsDispatcher
 import com.lisa.ai.skills.LisaSkillsRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
@@ -53,6 +54,8 @@ class LisaViewModel(
             model = BuildConfig.GEMINI_MODEL,
         ),
     )
+
+    val proSkills = LisaProSkillsDispatcher(application)
 
     private val skillsRepository = LisaSkillsRepository(application)
     private val initialSkillsManifest = skillsRepository.loadCachedManifest()

@@ -101,6 +101,15 @@ import com.lisa.ai.motion.LisaMotionMode
 import com.lisa.ai.motion.LisaMotionRouter
 import com.lisa.ai.motion.LisaMotionState
 import com.lisa.ai.offline.LisaCallController
+import com.lisa.ai.skills.LisaProExecutionMode
+import com.lisa.ai.skills.LisaProHandlerResult
+import com.lisa.ai.skills.LisaProRisk
+import com.lisa.ai.skills.LisaProSkillCategory
+import com.lisa.ai.skills.LisaProSkillDefinition
+import com.lisa.ai.skills.LisaProSkillHealth
+import com.lisa.ai.skills.LisaProSkillUsage
+import com.lisa.ai.skills.LisaProSkillsDispatcher
+import com.lisa.ai.skills.LisaProSkillsEngine
 import com.lisa.ai.skills.LisaSkillExecutor
 import com.lisa.ai.skills.LisaSkillItem
 import com.lisa.ai.ui.LisaAccessibilityHelpScreen
@@ -180,6 +189,7 @@ class MainActivity : ComponentActivity() {
     private val selectedPresetId = MutableStateFlow<String?>(null)
     private val pendingConfirmation =
         MutableStateFlow<LisaCommandResult.NeedsConfirmation?>(null)
+    private var pendingProPayload: String = ""
     private lateinit var voiceController: LisaVoiceController
     private lateinit var callController: LisaCallController
     private lateinit var skillExecutor: LisaSkillExecutor
@@ -257,6 +267,22 @@ class MainActivity : ComponentActivity() {
                 }
             },
         )
+        // Register real, truthful handlers for a few genuinely wired Lisa skills.
+        viewModel.proSkills.registerHandler("skill_002") { _, _ ->
+            LisaWakeForegroundService.triggerWakeNow()
+            LisaProHandlerResult(true, "Wake word trigger ho gaya.")
+        }
+        viewModel.proSkills.registerHandler("skill_004") { _, _ ->
+            if (voiceController.isSpeakingNow) {
+                voiceController.bargeIn()
+                LisaProHandlerResult(true, "Lisa ki speech interrupt kar di.")
+            } else {
+                LisaProHandlerResult(false, "Lisa abhi bol nahi rahi.")
+            }
+        }
+        viewModel.proSkills.registerHandler("skill_049") { _, _ ->
+            LisaProHandlerResult(true, readBatteryLabel(applicationContext))
+        }
         LisaWakeForegroundService.setOnWakeCallback {
             voiceController.triggerWakeWordDetected()
         }
@@ -371,6 +397,7 @@ class MainActivity : ComponentActivity() {
         )
         when {
             result.requiresConfirmation && !result.confirmationKey.isNullOrBlank() -> {
+                pendingProPayload = ""
                 pendingConfirmation.value = LisaCommandResult.NeedsConfirmation(
                     actionKey = result.confirmationKey,
                     prompt = result.reply,
@@ -385,21 +412,65 @@ class MainActivity : ComponentActivity() {
             }
             else -> {
                 pendingConfirmation.value = null
-                val reminder = LisaReminderQuickAction.parseRequest(clean)
-                if (reminder != null &&
-                    LisaReminderQuickAction.scheduleReminder(applicationContext, reminder)
-                ) {
-                    val reply = "Reminder set kar diya: ${reminder.message}"
-                    viewModel.appendAssistantBubble(reply)
-                    speakAssistantReply(reply)
+                val proMatch = viewModel.proSkills.matchSkill(clean)
+                val proResult = if (proMatch != null && proMatch.confidence >= 0.85f) {
+                    viewModel.proSkills.dispatchText(
+                        input = clean,
+                        payload = clean,
+                        confirmed = false,
+                    )
                 } else {
-                    viewModel.sendMessage(clean)
+                    null
+                }
+                when {
+                    proResult != null && proResult.requiresConfirmation && proResult.confirmationKey != null -> {
+                        pendingProPayload = clean
+                        pendingConfirmation.value = LisaCommandResult.NeedsConfirmation(
+                            actionKey = proResult.confirmationKey,
+                            prompt = proResult.message,
+                        )
+                        viewModel.appendAssistantBubble(proResult.message)
+                        speakAssistantReply(proResult.message)
+                    }
+                    proResult != null && proResult.success -> {
+                        pendingProPayload = ""
+                        viewModel.appendAssistantBubble(proResult.message)
+                        speakAssistantReply(proResult.message)
+                    }
+                    proResult != null && (proResult.blocked || proResult.disabled) -> {
+                        pendingProPayload = ""
+                        viewModel.appendAssistantBubble(proResult.message)
+                        speakAssistantReply(proResult.message)
+                    }
+                    else -> {
+                        val reminder = LisaReminderQuickAction.parseRequest(clean)
+                        if (reminder != null &&
+                            LisaReminderQuickAction.scheduleReminder(applicationContext, reminder)
+                        ) {
+                            val reply = "Reminder set kar diya: ${reminder.message}"
+                            viewModel.appendAssistantBubble(reply)
+                            speakAssistantReply(reply)
+                        } else {
+                            viewModel.sendMessage(clean)
+                        }
+                    }
                 }
             }
         }
     }
 
     private fun confirmShortcut(confirm: LisaCommandResult.NeedsConfirmation) {
+        if (confirm.actionKey.startsWith(LisaProSkillsEngine.CONFIRMATION_KEY_PREFIX)) {
+            val skillId = confirm.actionKey.removePrefix(LisaProSkillsEngine.CONFIRMATION_KEY_PREFIX)
+            val payload = pendingProPayload
+            pendingProPayload = ""
+            pendingConfirmation.value = null
+            val proResult = viewModel.proSkills.dispatch(skillId, payload, confirmed = true)
+            viewModel.appendAssistantBubble(proResult.message)
+            speakAssistantReply(proResult.message)
+            return
+        }
+        pendingProPayload = ""
         val result = skillExecutor.executeConfirmed(confirm.actionKey)
         pendingConfirmation.value = null
         viewModel.appendAssistantBubble(result.reply)
@@ -414,6 +485,7 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun cancelShortcut() {
+        pendingProPayload = ""
         pendingConfirmation.value = null
         viewModel.appendAssistantBubble("Action cancel कर दिया.")
     }
@@ -1413,6 +1485,7 @@ private fun LisaMainShell(
                             installedPluginIds = installedPluginIds,
                             isSyncing = isSyncingHubs,
                             syncMessage = hubSyncMessage,
+                            proDispatcher = viewModel.proSkills,
                             onRefresh = {
                                 viewModel.syncHubsUnlocked { result ->
                                     Toast.makeText(
@@ -1918,10 +1991,20 @@ private fun SkillsAndMarketSection(
     installedPluginIds: Set<String>,
     isSyncing: Boolean,
     syncMessage: String?,
+    proDispatcher: LisaProSkillsDispatcher,
     onRefresh: () -> Unit,
     onToggleSkill: (String) -> Unit,
     onTogglePlugin: (String) -> Unit,
 ) {
+    val proSkills by proDispatcher.skills.collectAsStateWithLifecycle()
+    val proEnabledIds by proDispatcher.enabledIds.collectAsStateWithLifecycle()
+    val proUsage by proDispatcher.usage.collectAsStateWithLifecycle()
+    var proQuery by rememberSaveable { mutableStateOf("") }
+    var proCategoryName by rememberSaveable {
+        mutableStateOf<String?>(proDispatcher.lastCategoryFilter()?.name)
+    }
+    val proCategory = proCategoryName?.let { LisaProSkillCategory.fromName(it) }
+    val filteredProSkills = proDispatcher.search(proQuery, proCategory)
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -1930,6 +2013,111 @@ private fun SkillsAndMarketSection(
             .padding(bottom = 4.dp),
         verticalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        Text(
+            text = "Lisa Pro Skills ${filteredProSkills.size}/${proSkills.size} • Enabled ${proEnabledIds.size}",
+            style = MaterialTheme.typography.titleSmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Text(
+            text = "READY = handler/intent live • PENDING = handler pending • STUB = planned only",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        OutlinedTextField(
+            value = proQuery,
+            onValueChange = { proQuery = it },
+            label = { Text("Search 150 skills (Hindi/Hinglish aliases)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            FilterChip(
+                selected = proCategory == null,
+                onClick = { proCategoryName = null },
+                label = { Text("All") },
+            )
+            LisaProSkillCategory.entries.forEach { category ->
+                FilterChip(
+                    selected = proCategory == category,
+                    onClick = {
+                        proCategoryName = if (proCategoryName == category.name) null else category.name
+                        proDispatcher.saveCategoryFilter(
+                            if (proCategoryName == category.name) category else null,
+                        )
+                    },
+                    label = { Text(category.label) },
+                )
+            }
+        }
+        if (filteredProSkills.isEmpty()) {
+            Text(
+                text = "Koi skill match nahi hui.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        } else {
+            filteredProSkills.forEach { skill ->
+                val health = proDispatcher.healthOf(skill.id)
+                val usage = proUsage[skill.id]
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
+                        Text(
+                            text = "${skill.title}  [${health.label}]",
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        val usageText = if (usage != null && usage.useCount > 0) {
+                            " • used ${usage.useCount}x"
+                        } else {
+                            ""
+                        }
+                        Text(
+                            text = "${skill.id} • ${skill.category.label}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Text(
+                            text = "${skill.mode} • ${skill.risk}" +
+                                (if (skill.permissions.isNotEmpty()) " • ${skill.permissions.size} perm" else "") +
+                                usageText,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                    Switch(
+                        checked = skill.id in proEnabledIds,
+                        enabled = skill.risk != LisaProRisk.BLOCKED,
+                        onCheckedChange = { enabled ->
+                            proDispatcher.setEnabled(skill.id, enabled)
+                        },
+                    )
+                }
+            }
+        }
+        Text(
+            text = "Hub skills",
+            style = MaterialTheme.typography.titleSmall,
+            modifier = Modifier.padding(top = 4.dp),
+        )
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.SpaceBetween,
