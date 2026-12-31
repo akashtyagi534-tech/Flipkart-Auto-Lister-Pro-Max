@@ -66,8 +66,8 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lisa.ai.automation.LisaAccessibilityService
-import com.lisa.ai.automation.LisaDeviceCommandRouter
-import com.lisa.ai.automation.LisaShortcutResult
+import com.lisa.ai.automation.LisaCommandResult
+import com.lisa.ai.automation.OfflineCommandRouter
 import com.lisa.ai.core.LisaMessageRole
 import com.lisa.ai.core.LisaUiState
 import com.lisa.ai.core.LisaViewModel
@@ -75,6 +75,7 @@ import com.lisa.ai.market.LisaMarketPlugin
 import com.lisa.ai.memory.LisaJournalStore
 import com.lisa.ai.motion.LisaMotionRouter
 import com.lisa.ai.motion.LisaMotionState
+import com.lisa.ai.offline.LisaCallController
 import com.lisa.ai.ui.LisaMotionAvatar
 import com.lisa.ai.voice.LisaPersonaVoicePresets
 import com.lisa.ai.voice.LisaVoiceController
@@ -103,8 +104,9 @@ class MainActivity : ComponentActivity() {
     private val motionState = MutableStateFlow(LisaMotionState())
     private val selectedPresetId = MutableStateFlow<String?>(null)
     private val pendingConfirmation =
-        MutableStateFlow<LisaShortcutResult.NeedsConfirmation?>(null)
+        MutableStateFlow<LisaCommandResult.NeedsConfirmation?>(null)
     private lateinit var voiceController: LisaVoiceController
+    private lateinit var callController: LisaCallController
 
     private val recordAudioPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -120,6 +122,7 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
+        callController = LisaCallController(applicationContext)
         voiceController = LisaVoiceController(applicationContext) { event ->
             runOnUiThread {
                 voiceEvent.value = event
@@ -234,10 +237,13 @@ class MainActivity : ComponentActivity() {
         if (clean.isBlank()) return
 
         when (
-            val shortcut = LisaDeviceCommandRouter.tryExecute(
+            val result = OfflineCommandRouter.route(
                 context = this,
-                rawCommand = clean,
+                rawInput = clean,
                 hostActivity = this,
+                onCallAction = { answer ->
+                    if (answer) callController.answerCall() else callController.endCall()
+                },
                 onAccessibilityAction = { action ->
                     LisaAccessibilityService.instance?.performShortcut(action) == true
                 },
@@ -246,33 +252,33 @@ class MainActivity : ComponentActivity() {
                 },
             )
         ) {
-            is LisaShortcutResult.Handled -> {
+            is LisaCommandResult.Handled -> {
                 pendingConfirmation.value = null
-                viewModel.appendAssistantNote(shortcut.spokenReply)
-                speakAssistantReply(shortcut.spokenReply)
+                viewModel.appendAssistantBubble(result.spokenReply)
+                speakAssistantReply(result.spokenReply)
             }
-            is LisaShortcutResult.NeedsConfirmation -> {
-                pendingConfirmation.value = shortcut
-                viewModel.appendAssistantNote(shortcut.prompt)
-                speakAssistantReply(shortcut.prompt)
+            is LisaCommandResult.NeedsConfirmation -> {
+                pendingConfirmation.value = result
+                viewModel.appendAssistantBubble(result.prompt)
+                speakAssistantReply(result.prompt)
             }
-            LisaShortcutResult.NotAShortcut -> {
+            LisaCommandResult.NotHandled -> {
                 pendingConfirmation.value = null
                 viewModel.sendMessage(clean)
             }
         }
     }
 
-    private fun confirmShortcut(confirm: LisaShortcutResult.NeedsConfirmation) {
-        val reply = LisaDeviceCommandRouter.executeConfirmed(this, confirm.actionKey)
+    private fun confirmShortcut(confirm: LisaCommandResult.NeedsConfirmation) {
+        val result = OfflineCommandRouter.executeConfirmed(this, confirm.actionKey)
         pendingConfirmation.value = null
-        viewModel.appendAssistantNote(reply)
-        speakAssistantReply(reply)
+        viewModel.appendAssistantBubble(result.spokenReply)
+        speakAssistantReply(result.spokenReply)
     }
 
     private fun cancelShortcut() {
         pendingConfirmation.value = null
-        viewModel.appendAssistantNote("Action cancel कर दिया.")
+        viewModel.appendAssistantBubble("Action cancel कर दिया.")
     }
 
     private fun speakAssistantReply(reply: String) {
@@ -319,8 +325,8 @@ private fun LisaChatScreen(
     onSendMessage: (String) -> Unit,
     onVoiceStateChanged: (Boolean, Boolean) -> Unit,
     onToggleDance: () -> Unit,
-    pendingConfirmation: LisaShortcutResult.NeedsConfirmation?,
-    onConfirmShortcut: (LisaShortcutResult.NeedsConfirmation) -> Unit,
+    pendingConfirmation: LisaCommandResult.NeedsConfirmation?,
+    onConfirmShortcut: (LisaCommandResult.NeedsConfirmation) -> Unit,
     onCancelShortcut: () -> Unit,
 ) {
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()

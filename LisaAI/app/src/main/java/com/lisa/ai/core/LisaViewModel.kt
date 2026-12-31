@@ -7,9 +7,6 @@ import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lisa.ai.market.LisaMarketPlugin
 import com.lisa.ai.market.LisaMarketRepository
-import com.lisa.ai.offline.LisaCallController
-import com.lisa.ai.offline.OfflineCommandResult
-import com.lisa.ai.offline.OfflineCommandRouter
 import com.lisa.ai.skills.LisaSkillsRepository
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -49,8 +46,6 @@ class LisaViewModel(
     private val preferences: SharedPreferences =
         application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
-    private val offlineCommandRouter = OfflineCommandRouter(LisaCallController(application))
-
     private val skillsRepository = LisaSkillsRepository(application)
     private val _activeSkillIds = MutableStateFlow(
         skillsRepository.loadCachedManifest().skills.filter { it.enabledByDefault }.map { it.id }
@@ -88,7 +83,7 @@ class LisaViewModel(
         _keepScreenAwake.value = keepAwake
     }
 
-    fun appendAssistantNote(text: String) {
+    fun appendAssistantBubble(text: String) {
         val message = text.trim()
         if (message.isEmpty()) return
         val assistantMessage = LisaChatMessage(
@@ -134,26 +129,6 @@ class LisaViewModel(
         _messages.update { history -> history + userMessage }
         _uiState.value = LisaUiState.Thinking
 
-        val offlineResult = offlineCommandRouter.handle(message)
-        if (offlineResult is OfflineCommandResult.Handled) {
-            val assistantMessage = LisaChatMessage(
-                id = nextMessageId++,
-                role = LisaMessageRole.Assistant,
-                text = offlineResult.reply,
-                usedFallback = true,
-            )
-            _messages.update { history -> history + assistantMessage }
-            _uiState.value = LisaUiState.Speaking
-            onReply?.invoke(offlineResult.reply)
-            viewModelScope.launch {
-                delay(SPEAKING_DISPLAY_MS)
-                if (_uiState.value == LisaUiState.Speaking) {
-                    _uiState.value = LisaUiState.Idle
-                }
-            }
-            return
-        }
-
         viewModelScope.launch {
             val result = engine.sendTurn(
                 LisaTurnRequest(
@@ -180,10 +155,10 @@ class LisaViewModel(
                     }
                 },
                 onFailure = { error ->
-                    _uiState.value = LisaUiState.Error(
-                        error.message?.takeIf { it.isNotBlank() }
-                            ?: "Lisa could not complete that request.",
-                    )
+                    val errorMessage = error.message?.takeIf { it.isNotBlank() }
+                        ?: "Lisa could not complete that request."
+                    appendAssistantBubble("Error: $errorMessage")
+                    _uiState.value = LisaUiState.Error(errorMessage)
                 },
             )
         }

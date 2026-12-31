@@ -29,11 +29,13 @@ class LisaAccessibilityService : AccessibilityService() {
         action == "QUICK_SETTINGS" -> performGlobalAction(GLOBAL_ACTION_QUICK_SETTINGS)
         action == "SCROLL_FORWARD" -> scrollScreen(AccessibilityNodeInfo.ACTION_SCROLL_FORWARD)
         action == "SCROLL_BACKWARD" -> scrollScreen(AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD)
-        action.startsWith("TYPE:") -> typeText(action.removePrefix("TYPE:"))
+        action.startsWith("REPLACE:") -> writeText(action.removePrefix("REPLACE:"), append = false)
+        action.startsWith("APPEND:") -> writeText(action.removePrefix("APPEND:"), append = true)
+        action.startsWith("TYPE:") -> writeText(action.removePrefix("TYPE:"), append = false)
         else -> false
     }
 
-    private fun typeText(text: String): Boolean {
+    private fun writeText(text: String, append: Boolean): Boolean {
         if (text.isBlank()) return false
         val root = rootInActiveWindow ?: return false
 
@@ -57,15 +59,21 @@ class LisaAccessibilityService : AccessibilityService() {
             ?: editableNodes.firstOrNull { it.isAccessibilityFocused }
             ?: editableNodes.firstOrNull()
 
-        val result = try {
+        return try {
             if (target == null) {
                 false
             } else {
                 target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)
+                val existing = target.text?.toString().orEmpty()
+                val merged = when {
+                    !append || existing.isBlank() -> text
+                    existing.endsWith(" ") -> existing + text
+                    else -> "$existing $text"
+                }
                 val args = Bundle().apply {
                     putCharSequence(
                         AccessibilityNodeInfo.ACTION_ARGUMENT_SET_TEXT_CHARSEQUENCE,
-                        text,
+                        merged,
                     )
                 }
                 target.performAction(AccessibilityNodeInfo.ACTION_SET_TEXT, args)
@@ -75,7 +83,6 @@ class LisaAccessibilityService : AccessibilityService() {
         } finally {
             allNodes.forEach { recycleQuietly(it) }
         }
-        return result
     }
 
     private fun scrollScreen(action: Int): Boolean {
@@ -100,14 +107,13 @@ class LisaAccessibilityService : AccessibilityService() {
 
         findScrollable(root)
         val target = scrollTarget
-        val ok = try {
+        return try {
             target?.performAction(action) == true
         } catch (_: Exception) {
             false
         } finally {
             allNodes.forEach { recycleQuietly(it) }
         }
-        return ok
     }
 
     @Suppress("DEPRECATION")
