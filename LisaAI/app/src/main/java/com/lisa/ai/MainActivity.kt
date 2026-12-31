@@ -195,6 +195,9 @@ class MainActivity : ComponentActivity() {
                 }
             },
         )
+        LisaWakeForegroundService.setOnWakeCallback {
+            voiceController.triggerWakeWordDetected()
+        }
 
         setContent {
             val isListening by voiceController.isListening.collectAsStateWithLifecycle()
@@ -342,6 +345,7 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun onDestroy() {
+        LisaWakeForegroundService.setOnWakeCallback(null)
         viewModel.onBargeIn = null
         viewModel.onReply = null
         if (::voiceController.isInitialized) {

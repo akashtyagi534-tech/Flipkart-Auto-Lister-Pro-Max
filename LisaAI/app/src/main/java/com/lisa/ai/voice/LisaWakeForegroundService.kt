@@ -25,6 +25,7 @@ class LisaWakeForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         return when (intent?.action) {
             ACTION_STOP -> {
+                LisaWakeWordEngine.stop()
                 edgeGlow?.hideImmediate()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -44,12 +45,26 @@ class LisaWakeForegroundService : Service() {
                     stopSelf()
                     return START_NOT_STICKY
                 }
+                registeredDetector?.let { detector ->
+                    LisaWakeWordEngine.attachDetector(
+                        context = applicationContext,
+                        detector = detector,
+                    ) {
+                        onOfflineWakeWordDetected()
+                    }
+                }
                 START_STICKY
             }
         }
     }
 
+    fun onOfflineWakeWordDetected() {
+        ensureEdgeGlow()?.showWakePulse(3200L)
+        onWakeCallback?.invoke()
+    }
+
     override fun onDestroy() {
+        LisaWakeWordEngine.release()
         edgeGlow?.hideImmediate()
         edgeGlow = null
         super.onDestroy()
@@ -94,6 +109,20 @@ class LisaWakeForegroundService : Service() {
         const val ACTION_WAKE_GLOW = "com.lisa.ai.action.WAKE_GLOW"
         private const val PREFS_NAME = "lisa_wake_guard_prefs"
         private const val KEY_ENABLED = "wake_guard_enabled"
+
+        @Volatile
+        private var onWakeCallback: (() -> Unit)? = null
+
+        @Volatile
+        private var registeredDetector: LisaWakeWordDetector? = null
+
+        fun setOnWakeCallback(callback: (() -> Unit)?) {
+            onWakeCallback = callback
+        }
+
+        fun registerWakeDetector(detector: LisaWakeWordDetector?) {
+            registeredDetector = detector
+        }
 
         fun isEnabled(context: Context): Boolean =
             context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
