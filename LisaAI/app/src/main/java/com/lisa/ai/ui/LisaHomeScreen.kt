@@ -129,6 +129,7 @@ fun LisaHomeStage(
     modifier: Modifier = Modifier,
     lipSyncSource: LisaLipSyncSource = LisaLipSyncSource(),
     emotion: LisaAvatarEmotionState = LisaAvatarEmotionState(),
+    socialCompanion: (@Composable () -> Unit)? = null,
 ) {
     LisaLightBackground(modifier = modifier) {
         Column(modifier = Modifier.fillMaxSize()) {
@@ -244,6 +245,8 @@ fun LisaHomeStage(
                         }
                     }
                 }
+
+                socialCompanion?.invoke()
 
                 LisaComposerBar(
                     draftText = draftText,

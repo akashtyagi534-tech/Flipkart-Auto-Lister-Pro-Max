@@ -90,6 +90,8 @@ import com.lisa.ai.automation.LisaReminderQuickAction
 import com.lisa.ai.avatar.LisaAvatarEmotionEngine
 import com.lisa.ai.avatar.LisaAvatarEmotionState
 import com.lisa.ai.avatar.LisaLipSyncSource
+import com.lisa.ai.companion.LisaSocialDraft
+import com.lisa.ai.companion.LisaSocialNotificationBus
 import com.lisa.ai.core.LisaMessageRole
 import com.lisa.ai.core.LisaUiState
 import com.lisa.ai.core.LisaViewModel
@@ -131,6 +133,7 @@ import com.lisa.ai.ui.LisaLicenseModal
 import com.lisa.ai.ui.LisaLicenseStore
 import com.lisa.ai.ui.LisaLockedFeatureScreen
 import com.lisa.ai.ui.LisaOnboardingPermissions
+import com.lisa.ai.ui.LisaPermissionWizard
 import com.lisa.ai.ui.LisaOnboardingStage
 import com.lisa.ai.ui.LisaOnboardingStore
 import com.lisa.ai.ui.LisaPalette
@@ -147,6 +150,7 @@ import com.lisa.ai.ui.LisaUpdateStore
 import com.lisa.ai.ui.LisaYaadeinScreen
 import com.lisa.ai.ui.LisaProUnlockScreen
 import com.lisa.ai.ui.LisaScannerScreen
+import com.lisa.ai.ui.LisaSocialCompanionCard
 import com.lisa.ai.ui.LisaVoiceStageBar
 import com.lisa.ai.ui.LisaVoiceTransportBadge
 import com.lisa.ai.ui.LisaWakePadBar
@@ -419,6 +423,8 @@ class MainActivity : ComponentActivity() {
                             voiceController.bargeIn()
                         },
                         onSendMessage = { text -> sendUserMessage(text) },
+                        onRequestSocialReply = { draft -> requestSocialReplyConfirmation(draft) },
+                        onOpenSocialFallback = { draft -> openSocialAppFallback(draft) },
                         onVoiceStateChanged = { listening, speaking ->
                             motionState.value = LisaMotionRouter.resolveCommand(
                                 rawInput = "",
@@ -567,6 +573,30 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun confirmShortcut(confirm: LisaCommandResult.NeedsConfirmation) {
+        if (confirm.actionKey.startsWith(LisaSocialNotificationBus.CONFIRMATION_PREFIX)) {
+            val draftId = confirm.actionKey.removePrefix(
+                LisaSocialNotificationBus.CONFIRMATION_PREFIX,
+            )
+            pendingProPayload = ""
+            pendingConfirmation.value = null
+            val draft = LisaSocialNotificationBus.findDraft(draftId)
+            if (draft == null) {
+                val reply = "Message draft ab available nahi hai."
+                viewModel.appendAssistantBubble(reply)
+                speakAssistantReply(reply)
+                return
+            }
+            val reply = if (LisaSocialNotificationBus.trySendInlineReply(applicationContext, draft)) {
+                "${draft.channel.label} par ${draft.sender} ko reply bhej diya."
+            } else if (LisaSocialNotificationBus.openFallbackApp(applicationContext, draft)) {
+                "Inline reply available nahi tha — ${draft.channel.label} khol diya, draft clipboard me copy hai."
+            } else {
+                "Reply bhejne me dikkat aayi — ${draft.channel.label} app open nahi ho paayi."
+            }
+            viewModel.appendAssistantBubble(reply)
+            speakAssistantReply(reply)
+            return
+        }
         if (confirm.actionKey.startsWith(LisaProSkillsEngine.CONFIRMATION_KEY_PREFIX)) {
             val skillId = confirm.actionKey.removePrefix(LisaProSkillsEngine.CONFIRMATION_KEY_PREFIX)
             val payload = pendingProPayload
@@ -589,6 +619,26 @@ class MainActivity : ComponentActivity() {
         if (!message.startsWith(prefix)) return false
         val code = message.removePrefix(prefix).trim().toIntOrNull()
         return code == SpeechRecognizer.ERROR_NO_MATCH
+    }
+
+    private fun requestSocialReplyConfirmation(draft: LisaSocialDraft) {
+        if (!draft.canSuggestReply) return
+        pendingProPayload = ""
+        pendingConfirmation.value = LisaCommandResult.NeedsConfirmation(
+            actionKey = draft.confirmationKey,
+            prompt = "${draft.channel.label} par ${draft.sender} ko bhejna hai: \"${draft.suggestedReply}\"",
+        )
+    }
+
+    private fun openSocialAppFallback(draft: LisaSocialDraft) {
+        val opened = LisaSocialNotificationBus.openFallbackApp(applicationContext, draft)
+        val notice = when {
+            opened && draft.canSuggestReply ->
+                "${draft.channel.label} khol diya — draft clipboard me copy hai."
+            opened -> "${draft.channel.label} khol diya."
+            else -> "${draft.channel.label} open nahi ho paayi."
+        }
+        Toast.makeText(applicationContext, notice, Toast.LENGTH_SHORT).show()
     }
 
     private fun cancelShortcut() {
@@ -692,6 +742,8 @@ private fun LisaAppRoot(
     onMicClick: () -> Unit,
     onInterruptClick: () -> Unit,
     onSendMessage: (String) -> Unit,
+    onRequestSocialReply: (LisaSocialDraft) -> Unit,
+    onOpenSocialFallback: (LisaSocialDraft) -> Unit,
     onVoiceStateChanged: (Boolean, Boolean) -> Unit,
     onToggleDance: () -> Unit,
     pendingConfirmation: LisaCommandResult.NeedsConfirmation?,
@@ -769,6 +821,8 @@ private fun LisaAppRoot(
             onMicClick = onMicClick,
             onInterruptClick = onInterruptClick,
             onSendMessage = onSendMessage,
+            onRequestSocialReply = onRequestSocialReply,
+            onOpenSocialFallback = onOpenSocialFallback,
             onVoiceStateChanged = onVoiceStateChanged,
             onToggleDance = onToggleDance,
             pendingConfirmation = pendingConfirmation,
@@ -806,6 +860,8 @@ private fun LisaMainShell(
     onMicClick: () -> Unit,
     onInterruptClick: () -> Unit,
     onSendMessage: (String) -> Unit,
+    onRequestSocialReply: (LisaSocialDraft) -> Unit,
+    onOpenSocialFallback: (LisaSocialDraft) -> Unit,
     onVoiceStateChanged: (Boolean, Boolean) -> Unit,
     onToggleDance: () -> Unit,
     pendingConfirmation: LisaCommandResult.NeedsConfirmation?,
@@ -830,6 +886,11 @@ private fun LisaMainShell(
     val installedPluginIds by viewModel.installedPluginIds.collectAsStateWithLifecycle()
     val isSyncingHubs by viewModel.isSyncingHubs.collectAsStateWithLifecycle()
     val hubSyncMessage by viewModel.hubSyncMessage.collectAsStateWithLifecycle()
+    val socialDrafts by LisaSocialNotificationBus.drafts.collectAsStateWithLifecycle()
+    val latestSocialDraft = socialDrafts.lastOrNull()
+    var notificationAccessGranted by remember {
+        mutableStateOf(LisaPermissionWizard.isNotificationAccessGranted(context))
+    }
     val activePreset = LisaPersonaVoicePresets.resolveForState(
         activeSkillIds = activeSkillIds.toSet(),
         installedPluginIds = installedPluginIds,
@@ -942,6 +1003,8 @@ private fun LisaMainShell(
                 memoryEntries = journalStore.listEntries(limit = 50)
                 alwaysOnWake = LisaAlwaysOnWakeController.isEnabled(context)
                 wakePackReport = LisaWakePackValidator.inspect(context)
+                notificationAccessGranted =
+                    LisaPermissionWizard.isNotificationAccessGranted(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -1425,6 +1488,22 @@ private fun LisaMainShell(
                             lastMessage = lastBubble,
                             lipSyncSource = lipSyncSource,
                             emotion = avatarEmotion,
+                            socialCompanion = {
+                                LisaSocialCompanionCard(
+                                    draft = latestSocialDraft,
+                                    notificationAccessGranted = notificationAccessGranted,
+                                    onOpenNotificationAccess = {
+                                        LisaPermissionWizard.openNotificationAccessSettings(
+                                            context,
+                                        )
+                                    },
+                                    onRequestSend = { draft -> onRequestSocialReply(draft) },
+                                    onOpenApp = { draft -> onOpenSocialFallback(draft) },
+                                    onDismissDraft = { draftId ->
+                                        LisaSocialNotificationBus.dismiss(draftId)
+                                    },
+                                )
+                            },
                         )
                     }
                 }
