@@ -10,7 +10,9 @@ import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -22,20 +24,18 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.AssistChip
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -53,16 +53,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import com.lisa.ai.core.LisaChatMessage
 import com.lisa.ai.core.LisaMessageRole
 import com.lisa.ai.core.LisaUiState
 import com.lisa.ai.core.LisaViewModel
@@ -85,6 +84,12 @@ private val quickChips = listOf(
     "Mausam" to "Aaj ke mausam ke hisab se kya dhyan rakhna chahiye?",
     "Yaadein" to "Aaj ki khaas yaad save karne ka summary do"
 )
+
+private enum class LisaHomeSheet {
+    ApiKey,
+    Journal,
+    Skills,
+}
 
 class MainActivity : ComponentActivity() {
     private val viewModel: LisaViewModel by viewModels()
@@ -250,19 +255,11 @@ private fun LisaChatScreen(
 
     var apiKeyDraft by rememberSaveable { mutableStateOf(savedApiKey) }
     var messageDraft by rememberSaveable { mutableStateOf("") }
-    var showSkillsMarket by rememberSaveable { mutableStateOf(false) }
-    var showApiKeyBox by rememberSaveable { mutableStateOf(false) }
+    var activeSheet by rememberSaveable { mutableStateOf<LisaHomeSheet?>(null) }
     var journalNotice by rememberSaveable { mutableStateOf<String?>(null) }
 
     LaunchedEffect(isListening, isSpeaking) {
         onVoiceStateChanged(isListening, isSpeaking)
-    }
-
-    val submitMessage = {
-        if (messageDraft.isNotBlank() && uiState != LisaUiState.Thinking) {
-            onSendMessage(messageDraft)
-            messageDraft = ""
-        }
     }
 
     val displayStatus = when {
@@ -272,6 +269,11 @@ private fun LisaChatScreen(
     }
     val partialTranscript = (voiceEvent as? LisaVoiceEvent.PartialTranscript)?.text
     val voiceError = (voiceEvent as? LisaVoiceEvent.Error)?.message
+    val errorText = listOfNotNull(
+        (uiState as? LisaUiState.Error)?.message,
+        voiceError,
+        partialTranscript?.takeIf { it.isNotBlank() }?.let { "Heard: $it" },
+    ).joinToString(" • ").ifBlank { null }
 
     Scaffold { innerPadding ->
         Column(
@@ -279,7 +281,9 @@ private fun LisaChatScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
                 .imePadding()
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 16.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
             Spacer(modifier = Modifier.height(8.dp))
             LisaMayaTopBarAndGuard(
@@ -287,53 +291,46 @@ private fun LisaChatScreen(
                 installedPluginIds = installedPluginIds,
                 isListening = isListening,
                 isSpeaking = isSpeaking,
-                onOpenSkillsMarket = { showSkillsMarket = !showSkillsMarket },
+                onOpenSkillsMarket = { activeSheet = LisaHomeSheet.Skills },
             )
             Spacer(modifier = Modifier.height(8.dp))
-            Row(
+
+            Surface(
+                shape = RoundedCornerShape(36.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.18f),
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "Lisa AI",
-                    style = MaterialTheme.typography.headlineSmall,
-                    fontWeight = FontWeight.SemiBold,
-                )
-                Text(
-                    text = displayStatus,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.primary,
-                )
-            }
-            Spacer(modifier = Modifier.height(12.dp))
-
-            FilterChip(
-                selected = showApiKeyBox,
-                onClick = { showApiKeyBox = !showApiKeyBox },
-                label = { Text(if (showApiKeyBox) "Hide API Key" else "API Key") },
-            )
-
-            if (showApiKeyBox) {
-                ApiKeySettings(
-                    apiKey = apiKeyDraft,
-                    hasSavedKey = savedApiKey.isNotBlank(),
-                    onApiKeyChange = { apiKeyDraft = it },
-                    onSave = {
-                        val normalized = apiKeyDraft.trim()
-                        apiKeyDraft = normalized
-                        viewModel.saveApiKey(normalized)
-                    },
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(vertical = 14.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    LisaMotionAvatar(
+                        motionState = motionState,
+                        onTapAvatar = onMicClick,
+                        avatarSize = 208.dp,
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(8.dp))
 
-            LisaMotionAvatar(
-                motionState = motionState,
-                onTapAvatar = onMicClick,
-                modifier = Modifier.align(Alignment.CenterHorizontally),
+            LisaChatAndComposerSection(
+                messages = messages.map { msg ->
+                    (if (msg.role == LisaMessageRole.User) "You" else "Lisa") to msg.text
+                },
+                errorText = errorText,
+                draftText = messageDraft,
+                isThinking = uiState == LisaUiState.Thinking,
+                onDraftChange = { messageDraft = it },
+                onSendText = { text ->
+                    if (uiState != LisaUiState.Thinking) {
+                        onSendMessage(text)
+                    }
+                },
             )
             Spacer(modifier = Modifier.height(8.dp))
+
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -355,124 +352,124 @@ private fun LisaChatScreen(
             }
             Spacer(modifier = Modifier.height(8.dp))
 
-            LisaJournalAndVoiceRow(
-                store = journalStore,
-                activePreset = activePreset,
-                presets = LisaPersonaVoicePresets.allPresets(),
-                draftText = messageDraft,
-                onSelectPreset = onSelectVoicePreset,
-                onPreviewPreset = onPreviewVoicePreset,
-                onSavedNotice = { journalNotice = it },
-            )
-            if (!journalNotice.isNullOrBlank()) {
-                Text(
-                    text = journalNotice.orEmpty(),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.fillMaxWidth().padding(top = 4.dp),
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-
-            TextButton(
-                onClick = { showSkillsMarket = !showSkillsMarket },
-                contentPadding = PaddingValues(horizontal = 0.dp, vertical = 4.dp),
+            Button(
+                onClick = onMicClick,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(64.dp),
+                shape = RoundedCornerShape(24.dp),
             ) {
                 Text(
-                    text = if (showSkillsMarket) {
-                        "Hide Skills & Market"
-                    } else {
-                        "Skills & Market (${activeSkillIds.size} active)"
+                    text = when {
+                        isListening -> "Stop Listening"
+                        isSpeaking -> "Barge-in • Mic"
+                        else -> "Mic se baat karo"
                     },
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
-            if (showSkillsMarket) {
-                SkillsAndMarketSection(
-                    activeSkillIds = activeSkillIds,
-                    plugins = marketPlugins,
-                    installedPluginIds = installedPluginIds,
-                    onRefresh = {
-                        viewModel.refreshSkills()
-                        viewModel.refreshMarket()
-                    },
-                    onTogglePlugin = { pluginId -> viewModel.togglePlugin(pluginId) },
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-
-            if (messages.isEmpty()) {
-                Column(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    verticalArrangement = Arrangement.Center,
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                ) {
-                    Text(
-                        text = "Add your Gemini API key, then start chatting.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-            } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f).fillMaxWidth(),
-                    contentPadding = PaddingValues(vertical = 8.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
-                ) {
-                    items(items = messages, key = { it.id }) { message ->
-                        ChatBubble(message = message)
-                    }
-                }
-            }
-
-            if (!partialTranscript.isNullOrBlank()) {
-                Text(
-                    text = partialTranscript,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                )
-            }
-            if (voiceError != null) {
-                Text(
-                    text = voiceError,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                )
-            }
-
-            val error = uiState as? LisaUiState.Error
-            if (error != null) {
-                Text(
-                    text = error.message,
-                    color = MaterialTheme.colorScheme.error,
-                    style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
-                )
-            }
+            Spacer(modifier = Modifier.height(6.dp))
 
             Row(
-                modifier = Modifier.fillMaxWidth().padding(bottom = 8.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceEvenly,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                OutlinedTextField(
-                    value = messageDraft,
-                    onValueChange = { messageDraft = it },
-                    modifier = Modifier.weight(1f),
-                    placeholder = { Text("Type a message...") },
-                    maxLines = 4,
-                    keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
-                    keyboardActions = KeyboardActions(onSend = { submitMessage() }),
-                )
-                OutlinedButton(onClick = onMicClick) {
-                    Text(if (isListening) "Stop" else "Mic")
-                }
-                Button(
-                    onClick = { submitMessage() },
-                    enabled = messageDraft.isNotBlank() && uiState != LisaUiState.Thinking,
-                ) {
-                    Text("Send")
+                TextButton(
+                    onClick = { activeSheet = LisaHomeSheet.ApiKey },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) { Text("API Key") }
+                TextButton(
+                    onClick = { activeSheet = LisaHomeSheet.Journal },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) { Text("Journal") }
+                TextButton(
+                    onClick = { activeSheet = LisaHomeSheet.Skills },
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) { Text("Skills & Market") }
+            }
+            Spacer(modifier = Modifier.height(8.dp))
+        }
+    }
+
+    val currentSheet = activeSheet
+    if (currentSheet != null) {
+        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+        ModalBottomSheet(
+            onDismissRequest = { activeSheet = null },
+            sheetState = sheetState,
+        ) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                when (currentSheet) {
+                    LisaHomeSheet.ApiKey -> {
+                        Text(
+                            text = "API Key",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        ApiKeySettings(
+                            apiKey = apiKeyDraft,
+                            hasSavedKey = savedApiKey.isNotBlank(),
+                            onApiKeyChange = { apiKeyDraft = it },
+                            onSave = {
+                                val normalized = apiKeyDraft.trim()
+                                apiKeyDraft = normalized
+                                viewModel.saveApiKey(normalized)
+                            },
+                        )
+                    }
+
+                    LisaHomeSheet.Journal -> {
+                        Text(
+                            text = "Journal / Yaadein & Voice",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        LisaJournalAndVoiceRow(
+                            store = journalStore,
+                            activePreset = activePreset,
+                            presets = LisaPersonaVoicePresets.allPresets(),
+                            draftText = messageDraft,
+                            onSelectPreset = onSelectVoicePreset,
+                            onPreviewPreset = onPreviewVoicePreset,
+                            onSavedNotice = { journalNotice = it },
+                        )
+                        if (!journalNotice.isNullOrBlank()) {
+                            Text(
+                                text = journalNotice.orEmpty(),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.fillMaxWidth(),
+                            )
+                        }
+                    }
+
+                    LisaHomeSheet.Skills -> {
+                        Text(
+                            text = "Skills & Market",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        SkillsAndMarketSection(
+                            activeSkillIds = activeSkillIds,
+                            plugins = marketPlugins,
+                            installedPluginIds = installedPluginIds,
+                            onRefresh = {
+                                viewModel.refreshSkills()
+                                viewModel.refreshMarket()
+                            },
+                            onTogglePlugin = { pluginId -> viewModel.togglePlugin(pluginId) },
+                        )
+                    }
                 }
             }
         }
@@ -535,7 +532,11 @@ fun LisaJournalAndVoiceRow(
     onPreviewPreset: (com.lisa.ai.voice.LisaVoicePreset) -> Unit,
     onSavedNotice: (String) -> Unit,
 ) {
-    var recent by remember { mutableStateOf(store.listEntries(limit = 3)) }
+    var recent by remember {
+        mutableStateOf(
+            store.listEntries(limit = 10).distinctBy { it.category to it.text }.take(3)
+        )
+    }
 
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
@@ -558,21 +559,31 @@ fun LisaJournalAndVoiceRow(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             Button(
                 onClick = {
-                    val saved = store.saveEntry("Journal", draftText.ifBlank { "Aaj ka quick check-in" })
-                    if (saved != null) {
-                        recent = store.listEntries(limit = 3)
-                        onSavedNotice("Journal saved")
-                    }
+                    val notice = saveJournalDeduped(
+                        store = store,
+                        category = "Journal",
+                        draftText = draftText,
+                        fallbackText = "Aaj ka quick check-in",
+                    )
+                    recent = store.listEntries(limit = 10)
+                        .distinctBy { it.category to it.text }
+                        .take(3)
+                    onSavedNotice(notice)
                 }
             ) { Text("Save Journal") }
 
             OutlinedButton(
                 onClick = {
-                    val saved = store.saveEntry("Yaadein", draftText.ifBlank { "Khaas yaad" })
-                    if (saved != null) {
-                        recent = store.listEntries(limit = 3)
-                        onSavedNotice("Yaad saved")
-                    }
+                    val notice = saveJournalDeduped(
+                        store = store,
+                        category = "Yaadein",
+                        draftText = draftText,
+                        fallbackText = "Khaas yaad",
+                    )
+                    recent = store.listEntries(limit = 10)
+                        .distinctBy { it.category to it.text }
+                        .take(3)
+                    onSavedNotice(notice)
                 }
             ) { Text("Save Yaad") }
         }
@@ -685,10 +696,19 @@ fun LisaMayaTopBarAndGuard(
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
-                    AssistChip(
-                        onClick = onOpenSkillsMarket,
-                        label = { Text("$activePersonaLabel • ${activeSkillIds.size} skills") },
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = activePersonaLabel,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable(onClick = onOpenSkillsMarket),
+                        )
+                        Text(
+                            text = " • ${activeSkillIds.size} skills",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -796,16 +816,25 @@ private fun SkillsAndMarketSection(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(end = 8.dp),
+                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                    ) {
                         Text(
                             text = "${plugin.name} v${plugin.version}",
-                            style = MaterialTheme.typography.bodyMedium,
+                            style = MaterialTheme.typography.titleSmall,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                         val summary = plugin.summary.ifBlank { plugin.category }
                         Text(
                             text = if (plugin.verified) summary else "$summary (unverified)",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            style = MaterialTheme.typography.bodySmall,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis,
+                            softWrap = true,
                         )
                     }
                     Switch(
@@ -818,42 +847,134 @@ private fun SkillsAndMarketSection(
     }
 }
 
+fun saveJournalDeduped(
+    store: com.lisa.ai.memory.LisaJournalStore,
+    category: String,
+    draftText: String,
+    fallbackText: String,
+): String {
+    val textToSave = draftText.trim().ifEmpty { fallbackText }
+    val latest = store.listEntries(limit = 1).firstOrNull()
+    if (latest != null && latest.category == category && latest.text == textToSave) {
+        return "$category already saved"
+    }
+    store.saveEntry(category, textToSave)
+    return "$category saved"
+}
+
 @Composable
-private fun ChatBubble(message: LisaChatMessage) {
-    val isUser = message.role == LisaMessageRole.User
-    Row(
+fun LisaChatAndComposerSection(
+    messages: List<Pair<String, String>>, // ("You" / "Lisa", text)
+    errorText: String?,
+    draftText: String,
+    isThinking: Boolean,
+    onDraftChange: (String) -> Unit,
+    onSendText: (String) -> Unit,
+) {
+    Column(
         modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+        verticalArrangement = Arrangement.spacedBy(8.dp),
     ) {
-        Surface(
-            modifier = Modifier.widthIn(max = 300.dp),
-            shape = RoundedCornerShape(
-                topStart = 16.dp,
-                topEnd = 16.dp,
-                bottomStart = if (isUser) 16.dp else 4.dp,
-                bottomEnd = if (isUser) 4.dp else 16.dp,
-            ),
-            color = if (isUser) {
-                MaterialTheme.colorScheme.primaryContainer
-            } else {
-                MaterialTheme.colorScheme.surfaceVariant
-            },
-        ) {
-            Column(
-                modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+        if (!errorText.isNullOrBlank()) {
+            Surface(
+                color = MaterialTheme.colorScheme.errorContainer,
+                shape = RoundedCornerShape(14.dp),
+                modifier = Modifier.fillMaxWidth(),
             ) {
                 Text(
-                    text = message.text,
-                    style = MaterialTheme.typography.bodyMedium,
+                    text = "Notice: $errorText",
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                    style = MaterialTheme.typography.bodySmall,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                 )
-                if (!isUser && message.usedFallback) {
+            }
+        }
+
+        Surface(
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.32f),
+            shape = RoundedCornerShape(24.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 148.dp, max = 248.dp),
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (messages.isEmpty()) {
                     Text(
-                        text = "Fallback reply",
-                        style = MaterialTheme.typography.labelSmall,
+                        text = "Chip dabao, mic tap karo, ya neeche likh kar baat shuru karo.",
+                        style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(horizontal = 6.dp),
                     )
+                } else {
+                    messages.takeLast(12).forEach { (sender, text) ->
+                        val isUser = sender == "You"
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
+                        ) {
+                            Surface(
+                                color = if (isUser) {
+                                    MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f)
+                                } else {
+                                    MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f)
+                                },
+                                shape = RoundedCornerShape(
+                                    topStart = 18.dp,
+                                    topEnd = 18.dp,
+                                    bottomStart = if (isUser) 18.dp else 6.dp,
+                                    bottomEnd = if (isUser) 6.dp else 18.dp,
+                                ),
+                                modifier = Modifier.widthIn(max = 300.dp),
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                                ) {
+                                    Text(
+                                        text = sender,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                    Text(
+                                        text = text,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            OutlinedTextField(
+                value = draftText,
+                onValueChange = onDraftChange,
+                modifier = Modifier.weight(1f),
+                singleLine = true,
+                placeholder = { Text(if (isThinking) "Lisa soch rahi hai..." else "Lisa se kuch poocho...") },
+            )
+            Button(
+                onClick = {
+                    val clean = draftText.trim()
+                    if (clean.isNotEmpty() && !isThinking) {
+                        onSendText(clean)
+                        onDraftChange("")
+                    }
+                },
+                enabled = !isThinking && draftText.isNotBlank(),
+            ) {
+                Text("Send")
             }
         }
     }
