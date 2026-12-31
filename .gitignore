@@ -21,3 +21,6 @@ backend/data/jobs/*
 backend/data/flipkart_storage_state.json
 .DS_Store
 *.log
+keystore.properties
+*.jks
+*.keystore

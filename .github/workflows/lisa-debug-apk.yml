@@ -41,9 +41,24 @@ jobs:
         working-directory: LisaAI
         run: chmod +x ./gradlew
 
-      - name: Run unit tests and assemble debug APK
+      - name: Prepare LisaAI release keystore
+        env:
+          LISA_KEYSTORE_BASE64: ${{ secrets.LISA_KEYSTORE_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ -n "${LISA_KEYSTORE_BASE64:-}" ]; then
+            KEYSTORE_PATH="${RUNNER_TEMP}/lisa-release.jks"
+            printf '%s' "$LISA_KEYSTORE_BASE64" | base64 -d > "$KEYSTORE_PATH"
+            echo "LISA_KEYSTORE_PATH=$KEYSTORE_PATH" >> "$GITHUB_ENV"
+          fi
+
+      - name: Run unit tests and assemble debug + release APKs
         working-directory: LisaAI
-        run: ./gradlew testDebugUnitTest assembleDebug --no-daemon
+        env:
+          LISA_STORE_PASSWORD: ${{ secrets.LISA_STORE_PASSWORD }}
+          LISA_KEY_ALIAS: ${{ secrets.LISA_KEY_ALIAS }}
+          LISA_KEY_PASSWORD: ${{ secrets.LISA_KEY_PASSWORD }}
+        run: ./gradlew testDebugUnitTest assembleDebug assembleRelease --no-daemon
 
       - name: Upload debug APK artifact
         uses: actions/upload-artifact@v4
@@ -52,18 +67,26 @@ jobs:
           path: LisaAI/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
 
-      - name: Attach APK to lisaai-latest release
+      - name: Upload release APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: lisaai-release-apk
+          path: LisaAI/app/build/outputs/apk/release/app-release.apk
+          if-no-files-found: error
+
+      - name: Attach APKs to lisaai-latest release
         if: github.ref == 'refs/heads/main' || github.event_name == 'workflow_dispatch'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set -euo pipefail
-          APK="LisaAI/app/build/outputs/apk/debug/app-debug.apk"
+          DEBUG_APK="LisaAI/app/build/outputs/apk/debug/app-debug.apk"
+          RELEASE_APK="LisaAI/app/build/outputs/apk/release/app-release.apk"
           if gh release view lisaai-latest >/dev/null 2>&1; then
-            gh release upload lisaai-latest "$APK" --clobber
+            gh release upload lisaai-latest "$DEBUG_APK" "$RELEASE_APK" --clobber
           else
-            gh release create lisaai-latest "$APK" \
+            gh release create lisaai-latest "$DEBUG_APK" "$RELEASE_APK" \
               --target "$GITHUB_SHA" \
-              --title "LisaAI Latest Debug APK" \
-              --notes "Automated LisaAI debug APK built from commit $GITHUB_SHA by GitHub Actions."
+              --title "LisaAI Latest APKs" \
+              --notes "Automated LisaAI debug & persistent release-signed APKs built from commit $GITHUB_SHA by GitHub Actions."
           fi

@@ -6,6 +6,13 @@ plugins {
     id("org.jetbrains.kotlin.plugin.compose")
 }
 
+val keystoreProps = Properties().apply {
+    val f = rootProject.file("keystore.properties")
+    if (f.exists()) f.inputStream().use(::load)
+}
+val releaseStoreFile = System.getenv("LISA_KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+    ?: keystoreProps.getProperty("storeFile")?.takeIf { it.isNotBlank() }
+
 android {
     namespace = "com.lisa.ai"
     compileSdk = 35
@@ -26,6 +33,32 @@ android {
         }
         val geminiModel = (localProps.getProperty("LISA_GEMINI_MODEL") ?: "gemini-3.5-flash-lite").trim()
         buildConfigField("String", "GEMINI_MODEL", "\"$geminiModel\"")
+    }
+
+    signingConfigs {
+        create("lisaRelease") {
+            if (!releaseStoreFile.isNullOrBlank()) {
+                storeFile = file(releaseStoreFile)
+                storePassword = System.getenv("LISA_STORE_PASSWORD")?.takeIf { it.isNotBlank() }
+                    ?: keystoreProps.getProperty("storePassword")
+                keyAlias = System.getenv("LISA_KEY_ALIAS")?.takeIf { it.isNotBlank() }
+                    ?: keystoreProps.getProperty("keyAlias")
+                keyPassword = System.getenv("LISA_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
+                    ?: keystoreProps.getProperty("keyPassword")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            val hasKey = !releaseStoreFile.isNullOrBlank() && file(releaseStoreFile).exists()
+            signingConfig = if (hasKey) {
+                signingConfigs.getByName("lisaRelease")
+            } else {
+                signingConfigs.getByName("debug")
+            }
+            isMinifyEnabled = false
+        }
     }
 
     buildFeatures {
