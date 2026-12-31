@@ -86,6 +86,10 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <receiver
+            android:name=".automation.LisaReminderReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

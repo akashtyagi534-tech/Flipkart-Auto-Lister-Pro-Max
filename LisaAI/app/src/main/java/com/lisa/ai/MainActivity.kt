@@ -86,6 +86,7 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lisa.ai.automation.LisaAccessibilityService
 import com.lisa.ai.automation.LisaCommandResult
+import com.lisa.ai.automation.LisaReminderQuickAction
 import com.lisa.ai.core.LisaMessageRole
 import com.lisa.ai.core.LisaUiState
 import com.lisa.ai.core.LisaViewModel
@@ -358,7 +359,16 @@ class MainActivity : ComponentActivity() {
             }
             else -> {
                 pendingConfirmation.value = null
-                viewModel.sendMessage(clean)
+                val reminder = LisaReminderQuickAction.parseRequest(clean)
+                if (reminder != null &&
+                    LisaReminderQuickAction.scheduleReminder(applicationContext, reminder)
+                ) {
+                    val reply = "Reminder set kar diya: ${reminder.message}"
+                    viewModel.appendAssistantBubble(reply)
+                    speakAssistantReply(reply)
+                } else {
+                    viewModel.sendMessage(clean)
+                }
             }
         }
     }
@@ -665,6 +675,7 @@ private fun LisaMainShell(
             LisaQuickActionItem("songs", "Gaane", "♫", "Mere mood ke hisab se gaane suggest karo"),
             LisaQuickActionItem("padhai", "Padhai", "📖", "Aaj ka study plan short me banao"),
             LisaQuickActionItem("journal", "Journal", "✎", "Aaj ka journal note likhne me madad karo"),
+            LisaQuickActionItem("reminder", "Reminder", "⏰", "10 min baad reminder"),
         )
     }
 
