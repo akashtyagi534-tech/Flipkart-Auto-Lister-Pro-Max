@@ -696,12 +696,6 @@ fun LisaMayaTopBarAndGuard(
             if (event == Lifecycle.Event.ON_RESUME) {
                 val synced = LisaWakeForegroundService.isEnabled(context)
                 wakeGuardEnabled = synced
-                if (synced &&
-                    (Build.VERSION.SDK_INT < Build.VERSION_CODES.M ||
-                        Settings.canDrawOverlays(context))
-                ) {
-                    LisaWakeForegroundService.triggerWakeGlow(context)
-                }
                 guardNotice = if (synced) {
                     "Wake Guard ON (foreground mic active)."
                 } else {
@@ -795,11 +789,34 @@ fun LisaMayaTopBarAndGuard(
                 }
             }
             Spacer(modifier = Modifier.height(4.dp))
-            Text(
-                text = guardNotice,
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = guardNotice,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                Text(
+                    text = "Test Glow",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier
+                        .clickable {
+                            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
+                                !Settings.canDrawOverlays(context)
+                            ) {
+                                requestOverlayPermission()
+                            } else {
+                                LisaWakeForegroundService.triggerWakeGlow(context)
+                                guardNotice = "Wake pulse test bheja gaya."
+                            }
+                        }
+                        .padding(start = 8.dp, top = 2.dp, bottom = 2.dp),
+                )
+            }
         }
     }
 }

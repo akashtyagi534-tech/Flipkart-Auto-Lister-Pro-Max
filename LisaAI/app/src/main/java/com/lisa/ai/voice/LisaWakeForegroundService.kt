@@ -25,20 +25,20 @@ class LisaWakeForegroundService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         return when (intent?.action) {
             ACTION_STOP -> {
-                edgeGlow?.hide()
+                edgeGlow?.hideImmediate()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 START_NOT_STICKY
             }
             ACTION_WAKE_GLOW -> {
-                ensureEdgeGlow()?.show(active = true)
+                ensureEdgeGlow()?.showWakePulse(durationMs = 3200L)
                 START_STICKY
             }
             else -> {
                 val notification = buildNotification()
                 try {
                     startForeground(NOTIFICATION_ID, notification)
-                    ensureEdgeGlow()?.show(active = true)
+                    // Yahan showWakePulse() NAHI — taaki wake guard ON karte hi border permanent na jale
                 } catch (err: SecurityException) {
                     Log.w("LisaWakeGuard", "startForeground blocked: ${err.message}")
                     stopSelf()
@@ -58,7 +58,7 @@ class LisaWakeForegroundService : Service() {
     }
 
     override fun onDestroy() {
-        edgeGlow?.hide()
+        edgeGlow?.hideImmediate()
         edgeGlow = null
         super.onDestroy()
     }
