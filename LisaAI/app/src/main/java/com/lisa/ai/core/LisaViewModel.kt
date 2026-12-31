@@ -120,6 +120,18 @@ class LisaViewModel(
         }
     }
 
+    /** Adds a user bubble without calling the text engine (used when Gemini Live handles the turn). */
+    fun appendUserBubble(text: String) {
+        val message = text.trim()
+        if (message.isEmpty()) return
+        val userMessage = LisaChatMessage(
+            id = nextMessageId++,
+            role = LisaMessageRole.User,
+            text = message,
+        )
+        _messages.update { history -> history + userMessage }
+    }
+
     fun saveApiKey(apiKey: String) {
         val appContext = getApplication<Application>()
         val normalized = apiKey.trim()
@@ -143,7 +155,11 @@ class LisaViewModel(
         }
     }
 
-    fun sendMessage(text: String) {
+    fun sendMessage(
+        text: String,
+        personaHint: String? = null,
+        appendUserBubble: Boolean = true,
+    ) {
         onBargeIn?.invoke()
 
         val message = text.trim()
@@ -163,12 +179,14 @@ class LisaViewModel(
         val skillsSnapshot = _skillsManifest.value.skills
         val pluginsSnapshot = _marketPlugins.value
 
-        val userMessage = LisaChatMessage(
-            id = nextMessageId++,
-            role = LisaMessageRole.User,
-            text = message,
-        )
-        _messages.update { history -> history + userMessage }
+        if (appendUserBubble) {
+            val userMessage = LisaChatMessage(
+                id = nextMessageId++,
+                role = LisaMessageRole.User,
+                text = message,
+            )
+            _messages.update { history -> history + userMessage }
+        }
         _uiState.value = LisaUiState.Thinking
 
         viewModelScope.launch {
@@ -214,7 +232,13 @@ class LisaViewModel(
                     plugins = pluginsSnapshot.map { LisaHubCatalogEntry(it.id, it.name) },
                     userInput = message,
                 )
-                val combinedGuidance = listOf(skillGuidance, hubCatalogGuidance)
+                val personaGuidance = personaHint
+                    ?.trim()
+                    .orEmpty()
+                    .takeIf { it.isNotBlank() }
+                    ?.let { "[Persona]\n$it" }
+                    .orEmpty()
+                val combinedGuidance = listOf(personaGuidance, skillGuidance, hubCatalogGuidance)
                     .filter { it.isNotBlank() }
                     .joinToString("\n\n")
                 val contextBlock = LisaContextBridge.buildContextBlock(

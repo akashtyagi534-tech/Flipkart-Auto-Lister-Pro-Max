@@ -62,6 +62,14 @@ class LisaVoiceController(
     @Volatile
     private var onWakePhrase: (() -> Unit)? = null
 
+    /** Barge-in hook into the live WebSocket/PCM transport (set by the host activity). */
+    @Volatile
+    private var liveBargeInHandler: (() -> Unit)? = null
+
+    /** True while Gemini Live PCM audio is driving speaking + lip-sync. */
+    @Volatile
+    private var liveSpeakingActive: Boolean = false
+
     private var speechRecognizer: SpeechRecognizer? = null
     private var ttsReady = false
     private var released = false
@@ -225,6 +233,43 @@ class LisaVoiceController(
         }
     }
 
+    /**
+     * Connects barge-in to the [LisaLiveVoiceBridge] so mic press / wake word / interrupt
+     * immediately silences live PCM playback as well as local TTS.
+     */
+    fun attachLiveBargeIn(handler: (() -> Unit)?) {
+        liveBargeInHandler = handler
+    }
+
+    /**
+     * Called by [LisaLiveVoiceBridge] on the main thread when Live audio playback starts or
+     * drains. Mirrors the local TTS speaking + lip-sync contract so avatar motion, stage bar
+     * and barge-in behave identically on both transports. Local TTS always wins if active.
+     */
+    fun onLiveSpeaking(speaking: Boolean) {
+        if (released || activePlan != null) return
+        if (speaking) {
+            if (liveSpeakingActive) return
+            liveSpeakingActive = true
+            _isSpeaking.value = true
+            isSpeakingNow = true
+            onEvent(LisaVoiceEvent.SpeakingStarted)
+        } else {
+            if (!liveSpeakingActive) return
+            liveSpeakingActive = false
+            _isSpeaking.value = false
+            isSpeakingNow = false
+            resetLipSync()
+            onEvent(LisaVoiceEvent.SpeakingFinished)
+        }
+    }
+
+    /** Called by [LisaLiveVoiceBridge] for every Live PCM chunk (main thread). */
+    fun onLiveLipSync(source: LisaLipSyncSource) {
+        if (released || activePlan != null) return
+        _lipSyncSource.value = source
+    }
+
     fun startListening(languageTag: String = "hi-IN") {
         // Barge-in: agar Lisa bol rahi hai to pehle chup karao
         bargeIn()
@@ -322,6 +367,11 @@ class LisaVoiceController(
     ) {
         val clean = text.trim()
         if (clean.isEmpty()) return
+        if (liveSpeakingActive) {
+            // Never overlap local TTS with Gemini Live PCM playback.
+            liveSpeakingActive = false
+            liveBargeInHandler?.invoke()
+        }
         if (!ttsReady) {
             onEvent(LisaVoiceEvent.Error("TTS abhi ready nahi hai (text fallback active)."))
             return
@@ -441,6 +491,8 @@ class LisaVoiceController(
     }
 
     fun stopSpeakingImmediately() {
+        liveSpeakingActive = false
+        runCatching { liveBargeInHandler?.invoke() }
         clearUtteranceState()
         isSpeakingNow = false
         _isSpeaking.value = false
@@ -467,7 +519,8 @@ class LisaVoiceController(
     }
 
     fun bargeIn() {
-        val wasSpeaking = _isSpeaking.value || isSpeakingNow || (ttsReady && tts.isSpeaking)
+        val wasSpeaking = _isSpeaking.value || isSpeakingNow || liveSpeakingActive ||
+            (ttsReady && !released && tts.isSpeaking)
         stopSpeakingImmediately()
         if (wasSpeaking) {
             onEvent(LisaVoiceEvent.Interrupted)
@@ -480,6 +533,8 @@ class LisaVoiceController(
         stopSpeaking()
         onUserInterrupt = null
         onWakePhrase = null
+        liveBargeInHandler = null
+        liveSpeakingActive = false
         speechRecognizer?.destroy()
         speechRecognizer = null
         ttsReady = false

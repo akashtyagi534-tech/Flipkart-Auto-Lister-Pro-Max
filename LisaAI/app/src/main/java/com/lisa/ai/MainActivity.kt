@@ -148,10 +148,15 @@ import com.lisa.ai.ui.LisaYaadeinScreen
 import com.lisa.ai.ui.LisaProUnlockScreen
 import com.lisa.ai.ui.LisaScannerScreen
 import com.lisa.ai.ui.LisaVoiceStageBar
+import com.lisa.ai.ui.LisaVoiceTransportBadge
 import com.lisa.ai.ui.LisaWakePadBar
 import com.lisa.ai.ui.lisaLearnedTasks
 import com.lisa.ai.voice.LisaAlwaysOnWakeController
+import com.lisa.ai.voice.LisaLiveVoiceBridge
+import com.lisa.ai.voice.LisaLiveVoiceConfig
 import com.lisa.ai.voice.LisaPersonaVoicePresets
+import com.lisa.ai.voice.LisaVoiceLanguage
+import com.lisa.ai.voice.LisaVoiceSettingsStore
 import com.lisa.ai.voice.LisaVoiceController
 import com.lisa.ai.voice.LisaVoiceEvent
 import com.lisa.ai.voice.LisaVoicePreset
@@ -187,10 +192,15 @@ class MainActivity : ComponentActivity() {
     private val voiceEvent = MutableStateFlow<LisaVoiceEvent?>(null)
     private val motionState = MutableStateFlow(LisaMotionState())
     private val selectedPresetId = MutableStateFlow<String?>(null)
+    private val selectedLanguage = MutableStateFlow(LisaVoiceLanguage.HINGLISH)
+    private val livePreferred = MutableStateFlow(true)
     private val pendingConfirmation =
         MutableStateFlow<LisaCommandResult.NeedsConfirmation?>(null)
     private var pendingProPayload: String = ""
     private lateinit var voiceController: LisaVoiceController
+    private lateinit var liveVoiceBridge: LisaLiveVoiceBridge
+    private var voiceSettingsStore: LisaVoiceSettingsStore? = null
+    private var pendingLivePrompt: String? = null
     private lateinit var callController: LisaCallController
     private lateinit var skillExecutor: LisaSkillExecutor
 
@@ -207,6 +217,12 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+
+        voiceSettingsStore = LisaVoiceSettingsStore(applicationContext).also { store ->
+            selectedPresetId.value = store.selectedPresetId()
+            selectedLanguage.value = store.language()
+            livePreferred.value = store.isLivePreferred()
+        }
 
         callController = LisaCallController(applicationContext)
         skillExecutor = LisaSkillExecutor(
@@ -239,15 +255,7 @@ class MainActivity : ComponentActivity() {
             voiceController.bargeIn()
         }
         viewModel.onReply = { reply ->
-            voiceController.applyPreset(resolveActiveVoicePreset())
-            val expression = LisaAvatarEmotionEngine.detectExpression(reply)
-            val style = LisaAvatarEmotionEngine.voiceStyle(expression)
-            voiceController.speak(
-                text = reply,
-                pitchScale = style.pitchScale,
-                rateScale = style.rateScale,
-                emotion = LisaAvatarEmotionEngine.stateFor(expression),
-            )
+            speakAssistantReply(reply)
         }
         voiceController.bindCallbacks(
             onInterrupt = {
@@ -267,6 +275,41 @@ class MainActivity : ComponentActivity() {
                 }
             },
         )
+        // Gemini Live full-duplex transport with honest fallback to LisaVoiceProsody + TTS.
+        liveVoiceBridge = LisaLiveVoiceBridge(
+            context = applicationContext,
+            onLipSyncUpdate = { source -> voiceController.onLiveLipSync(source) },
+            onSpeakingChanged = { speaking -> voiceController.onLiveSpeaking(speaking) },
+            onTranscriptDelta = { text, isFinal ->
+                if (isFinal) {
+                    pendingLivePrompt = null
+                    viewModel.appendAssistantBubble(text)
+                }
+            },
+            onTransportChanged = { mode, reason ->
+                if (mode == com.lisa.ai.voice.LisaVoiceTransportMode.LOCAL_PROSODY_TTS &&
+                    !reason.isNullOrBlank() &&
+                    livePreferred.value &&
+                    viewModel.apiKey.value.isNotBlank()
+                ) {
+                    Toast.makeText(applicationContext, reason, Toast.LENGTH_SHORT).show()
+                }
+            },
+            onFallbackToLocal = { _, pendingPrompt ->
+                val pending = pendingPrompt
+                if (pending != null && pending == pendingLivePrompt) {
+                    pendingLivePrompt = null
+                    // Live dropped mid-turn: finish the same prompt through text + prosody TTS.
+                    viewModel.sendMessage(
+                        text = pending,
+                        personaHint = currentPersonaPrompt(),
+                        appendUserBubble = false,
+                    )
+                }
+            },
+        )
+        voiceController.attachLiveBargeIn { liveVoiceBridge.bargeIn() }
+
         // Register real, truthful handlers for a few genuinely wired Lisa skills.
         viewModel.proSkills.registerHandler("skill_002") { _, _ ->
             LisaWakeForegroundService.triggerWakeNow()
@@ -294,8 +337,28 @@ class MainActivity : ComponentActivity() {
             val currentVoiceEvent by voiceEvent.collectAsStateWithLifecycle()
             val motion by motionState.collectAsStateWithLifecycle()
             val currentPresetId by selectedPresetId.collectAsStateWithLifecycle()
+            val currentLanguage by selectedLanguage.collectAsStateWithLifecycle()
+            val currentLivePreferred by livePreferred.collectAsStateWithLifecycle()
+            val currentApiKey by viewModel.apiKey.collectAsStateWithLifecycle()
+            val transportMode by liveVoiceBridge.transportMode.collectAsStateWithLifecycle()
             val currentConfirmation by pendingConfirmation.collectAsStateWithLifecycle()
             val lipSyncSource by voiceController.lipSyncSource.collectAsStateWithLifecycle()
+
+            // (Re)connect Live only when the BYOK key, transport preference, language or
+            // personality actually changes. Missing key / offline -> Local Prosody TTS.
+            LaunchedEffect(currentApiKey, currentLivePreferred, currentLanguage, currentPresetId) {
+                liveVoiceBridge.connectGeminiLive(
+                    LisaLiveVoiceConfig(
+                        apiKey = currentApiKey,
+                        personalityPrompt = LisaPersonaVoicePresets.buildPersonaPrompt(
+                            resolveActiveVoicePreset(),
+                            currentLanguage,
+                        ),
+                        languageCode = currentLanguage.ttsLocaleTag,
+                        preferLiveWs = currentLivePreferred,
+                    ),
+                )
+            }
 
             // One-shot avatar actions (wave, walk, 360, namaste, ...) return to idle
             // (or the live voice mode) automatically once their animation finishes.
@@ -323,10 +386,25 @@ class MainActivity : ComponentActivity() {
                         motionState = motion,
                         lipSyncSource = lipSyncSource,
                         selectedPresetId = currentPresetId,
-                        onSelectVoicePreset = { presetId -> selectedPresetId.value = presetId },
+                        transportMode = transportMode,
+                        livePreferred = currentLivePreferred,
+                        onToggleLiveVoice = { toggleLiveVoice() },
+                        activeLanguage = currentLanguage,
+                        onSelectLanguage = { language ->
+                            selectedLanguage.value = language
+                            voiceSettingsStore?.setLanguage(language)
+                        },
+                        onSelectVoicePreset = { presetId ->
+                            selectedPresetId.value = presetId
+                            voiceSettingsStore?.setSelectedPresetId(presetId)
+                        },
                         onPreviewVoicePreset = { preset ->
                             voiceController.applyPreset(preset)
-                            voiceController.speak(preset.promptStyleHint)
+                            voiceController.speak(
+                                text = preset.promptStyleHint,
+                                languageTag = selectedLanguage.value.ttsLocaleTag,
+                                preferredStyle = preset.styleHint,
+                            )
                         },
                         onMicClick = {
                             if (voiceController.isListening.value) {
@@ -376,6 +454,25 @@ class MainActivity : ComponentActivity() {
             installedPluginIds = viewModel.installedPluginIds.value,
             selectedPresetId = selectedPresetId.value,
         )
+
+    private fun currentPersonaPrompt(): String =
+        LisaPersonaVoicePresets.buildPersonaPrompt(
+            preset = resolveActiveVoicePreset(),
+            language = selectedLanguage.value,
+        )
+
+    private fun toggleLiveVoice() {
+        val next = !livePreferred.value
+        livePreferred.value = next
+        voiceSettingsStore?.setLivePreferred(next)
+        if (next && viewModel.apiKey.value.isBlank()) {
+            Toast.makeText(
+                this,
+                "Gemini Live ke liye API key chahiye — abhi Local Prosody TTS active rahega.",
+                Toast.LENGTH_LONG,
+            ).show()
+        }
+    }
 
     private fun sendUserMessage(text: String) {
         motionState.value = LisaMotionRouter.resolveCommand(
@@ -451,7 +548,17 @@ class MainActivity : ComponentActivity() {
                             viewModel.appendAssistantBubble(reply)
                             speakAssistantReply(reply)
                         } else {
-                            viewModel.sendMessage(clean)
+                            val liveSent = liveVoiceBridge.sendUserPromptLive(clean)
+                            if (liveSent) {
+                                pendingLivePrompt = clean
+                                viewModel.appendUserBubble(clean)
+                            } else {
+                                pendingLivePrompt = null
+                                viewModel.sendMessage(
+                                    text = clean,
+                                    personaHint = currentPersonaPrompt(),
+                                )
+                            }
                         }
                     }
                 }
@@ -492,14 +599,21 @@ class MainActivity : ComponentActivity() {
 
     private fun speakAssistantReply(reply: String) {
         voiceEvent.value = null
-        voiceController.applyPreset(resolveActiveVoicePreset())
+        // Local replies (skills, reminders, confirmations) must never overlap Live PCM audio.
+        if (::liveVoiceBridge.isInitialized) {
+            liveVoiceBridge.bargeIn()
+        }
+        val preset = resolveActiveVoicePreset()
+        voiceController.applyPreset(preset)
         val expression = LisaAvatarEmotionEngine.detectExpression(reply)
         val style = LisaAvatarEmotionEngine.voiceStyle(expression)
         voiceController.speak(
             text = reply,
+            languageTag = selectedLanguage.value.ttsLocaleTag,
             pitchScale = style.pitchScale,
             rateScale = style.rateScale,
             emotion = LisaAvatarEmotionEngine.stateFor(expression),
+            preferredStyle = preset.styleHint,
         )
     }
 
@@ -543,6 +657,12 @@ class MainActivity : ComponentActivity() {
         viewModel.onBargeIn = null
         viewModel.onReply = null
         if (::voiceController.isInitialized) {
+            voiceController.attachLiveBargeIn(null)
+        }
+        if (::liveVoiceBridge.isInitialized) {
+            liveVoiceBridge.shutdown()
+        }
+        if (::voiceController.isInitialized) {
             voiceController.release()
         }
         super.onDestroy()
@@ -562,6 +682,11 @@ private fun LisaAppRoot(
     motionState: LisaMotionState,
     lipSyncSource: LisaLipSyncSource,
     selectedPresetId: String?,
+    transportMode: com.lisa.ai.voice.LisaVoiceTransportMode,
+    livePreferred: Boolean,
+    onToggleLiveVoice: () -> Unit,
+    activeLanguage: LisaVoiceLanguage,
+    onSelectLanguage: (LisaVoiceLanguage) -> Unit,
     onSelectVoicePreset: (String) -> Unit,
     onPreviewVoicePreset: (LisaVoicePreset) -> Unit,
     onMicClick: () -> Unit,
@@ -634,6 +759,11 @@ private fun LisaAppRoot(
             motionState = motionState,
             lipSyncSource = lipSyncSource,
             selectedPresetId = selectedPresetId,
+            transportMode = transportMode,
+            livePreferred = livePreferred,
+            onToggleLiveVoice = onToggleLiveVoice,
+            activeLanguage = activeLanguage,
+            onSelectLanguage = onSelectLanguage,
             onSelectVoicePreset = onSelectVoicePreset,
             onPreviewVoicePreset = onPreviewVoicePreset,
             onMicClick = onMicClick,
@@ -666,6 +796,11 @@ private fun LisaMainShell(
     motionState: LisaMotionState,
     lipSyncSource: LisaLipSyncSource,
     selectedPresetId: String?,
+    transportMode: com.lisa.ai.voice.LisaVoiceTransportMode,
+    livePreferred: Boolean,
+    onToggleLiveVoice: () -> Unit,
+    activeLanguage: LisaVoiceLanguage,
+    onSelectLanguage: (LisaVoiceLanguage) -> Unit,
     onSelectVoicePreset: (String) -> Unit,
     onPreviewVoicePreset: (LisaVoicePreset) -> Unit,
     onMicClick: () -> Unit,
@@ -1054,6 +1189,12 @@ private fun LisaMainShell(
                                 onTriggerWakeNow = onTriggerWakeNow,
                             )
 
+                            LisaVoiceTransportBadge(
+                                transportMode = transportMode,
+                                livePreferred = livePreferred,
+                                onToggle = onToggleLiveVoice,
+                            )
+
                             LisaVoiceStageBar(
                                 isListening = isListening,
                                 isSpeaking = isSpeaking,
@@ -1397,6 +1538,8 @@ private fun LisaMainShell(
                             store = journalStore,
                             activePreset = activePreset,
                             presets = LisaPersonaVoicePresets.allPresets(),
+                            activeLanguage = activeLanguage,
+                            onSelectLanguage = onSelectLanguage,
                             draftText = messageDraft,
                             query = journalQuery,
                             entries = filteredEntries,
@@ -1678,6 +1821,8 @@ fun LisaJournalAndVoiceRow(
     store: com.lisa.ai.memory.LisaJournalStore,
     activePreset: com.lisa.ai.voice.LisaVoicePreset,
     presets: List<com.lisa.ai.voice.LisaVoicePreset>,
+    activeLanguage: LisaVoiceLanguage,
+    onSelectLanguage: (LisaVoiceLanguage) -> Unit,
     draftText: String,
     query: String,
     entries: List<com.lisa.ai.memory.LisaMemoryEntry>,
@@ -1687,6 +1832,30 @@ fun LisaJournalAndVoiceRow(
     onEntriesChanged: () -> Unit,
 ) {
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Text(
+            text = "Voice language",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            LisaVoiceLanguage.entries.forEach { language ->
+                FilterChip(
+                    selected = language == activeLanguage,
+                    onClick = { onSelectLanguage(language) },
+                    label = { Text(language.label) },
+                )
+            }
+        }
+        Text(
+            text = "Personality (${presets.size}) • ${activePreset.label} · ${activePreset.tone}",
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
         Row(
             modifier = Modifier
                 .fillMaxWidth()

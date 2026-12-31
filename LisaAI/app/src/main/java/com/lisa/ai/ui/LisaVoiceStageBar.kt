@@ -24,6 +24,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.lisa.ai.voice.LisaVoiceTransportMode
 
 enum class LisaBottomTab(val label: String) {
     HOME("Home"),
@@ -133,4 +134,44 @@ fun LisaVoiceStatePill(
             overflow = TextOverflow.Ellipsis,
         )
     }
+}
+
+/**
+ * Live / Local voice badge + toggle. Reflects the real transport reported by
+ * [com.lisa.ai.voice.LisaLiveVoiceBridge] (never claims "Live" before the WebSocket setup
+ * completes). Tapping toggles the user's preference; missing API keys stay on Local voice.
+ */
+@Composable
+fun LisaVoiceTransportBadge(
+    transportMode: LisaVoiceTransportMode,
+    livePreferred: Boolean,
+    onToggle: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val liveActive = transportMode == LisaVoiceTransportMode.GEMINI_LIVE
+    val label = when {
+        liveActive -> "Voice: Live (Gemini) • tap for Local"
+        livePreferred -> "Voice: Local • Gemini Live connecting…"
+        else -> "Voice: Local (Prosody TTS) • tap for Live"
+    }
+    FilterChip(
+        selected = livePreferred,
+        onClick = onToggle,
+        modifier = modifier.fillMaxWidth(),
+        label = {
+            Text(
+                text = label,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
+            )
+        },
+        leadingIcon = {
+            Text(
+                text = if (liveActive) "●" else "○",
+                color = if (liveActive) Color(0xFF1B9E5A) else LisaPalette.InkSoft,
+                fontSize = 10.sp,
+            )
+        },
+    )
 }
