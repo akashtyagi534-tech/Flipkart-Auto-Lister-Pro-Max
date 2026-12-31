@@ -1,9 +1,11 @@
 package com.lisa.ai
 
 import android.Manifest
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.os.BatteryManager
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
@@ -33,12 +35,15 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Button
+import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.ModalNavigationDrawer
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.rememberDrawerState
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -51,6 +56,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -77,16 +83,26 @@ import com.lisa.ai.motion.LisaMotionRouter
 import com.lisa.ai.motion.LisaMotionState
 import com.lisa.ai.offline.LisaCallController
 import com.lisa.ai.skills.LisaSkillExecutor
+import com.lisa.ai.ui.LisaBottomTab
+import com.lisa.ai.ui.LisaDrawerAction
 import com.lisa.ai.ui.LisaMotionAvatar
 import com.lisa.ai.ui.LisaOnboardingPermissions
 import com.lisa.ai.ui.LisaPermissionWizardCard
+import com.lisa.ai.ui.LisaQuickActionItem
+import com.lisa.ai.ui.LisaQuickStatusStrip
+import com.lisa.ai.ui.LisaSideDrawerContent
 import com.lisa.ai.ui.LisaTextFormatter
+import com.lisa.ai.ui.LisaVoiceStageBar
 import com.lisa.ai.voice.LisaPersonaVoicePresets
 import com.lisa.ai.voice.LisaVoiceController
 import com.lisa.ai.voice.LisaVoiceEvent
 import com.lisa.ai.voice.LisaVoicePreset
 import com.lisa.ai.voice.LisaWakeForegroundService
 import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
 private val quickChips = listOf(
     "Gaane" to "Mere mood ke hisab se gaane suggest karo",
@@ -209,6 +225,10 @@ class MainActivity : ComponentActivity() {
                             } else {
                                 startVoiceInput()
                             }
+                        },
+                        onInterruptClick = {
+                            voiceEvent.value = null
+                            voiceController.bargeIn()
                         },
                         onSendMessage = { text -> sendUserMessage(text) },
                         onVoiceStateChanged = { listening, speaking ->
@@ -343,6 +363,7 @@ private fun LisaChatScreen(
     onSelectVoicePreset: (String) -> Unit,
     onPreviewVoicePreset: (LisaVoicePreset) -> Unit,
     onMicClick: () -> Unit,
+    onInterruptClick: () -> Unit,
     onSendMessage: (String) -> Unit,
     onVoiceStateChanged: (Boolean, Boolean) -> Unit,
     onToggleDance: () -> Unit,
@@ -403,6 +424,32 @@ private fun LisaChatScreen(
     var messageDraft by rememberSaveable { mutableStateOf("") }
     var activeSheet by rememberSaveable { mutableStateOf<LisaHomeSheet?>(null) }
     var journalNotice by rememberSaveable { mutableStateOf<String?>(null) }
+    var currentDrawerAction by rememberSaveable { mutableStateOf(LisaDrawerAction.HOME) }
+    var activeBottomTab by rememberSaveable { mutableStateOf(LisaBottomTab.HOME) }
+    val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
+    val scope = rememberCoroutineScope()
+
+    val quickActions = remember {
+        listOf(
+            LisaQuickActionItem("torch", "Torch", "टॉर्च चालू करो"),
+            LisaQuickActionItem("yt", "YouTube", "YouTube खोलो"),
+            LisaQuickActionItem("songs", "Gaane", "Mast Hindi gaane suggest karo"),
+            LisaQuickActionItem("journal", "Journal", "Aaj ka note likho"),
+        )
+    }
+    val dateLabel = remember {
+        SimpleDateFormat("EEE, d MMM", Locale.getDefault()).format(Date())
+    }
+    var batteryLabel by remember { mutableStateOf(readBatteryLabel(context)) }
+    DisposableEffect(lifecycleOwner, context) {
+        val batteryObserver = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                batteryLabel = readBatteryLabel(context)
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(batteryObserver)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(batteryObserver) }
+    }
 
     LaunchedEffect(isListening, isSpeaking) {
         onVoiceStateChanged(isListening, isSpeaking)
@@ -421,164 +468,202 @@ private fun LisaChatScreen(
         partialTranscript?.takeIf { it.isNotBlank() }?.let { "Heard: $it" },
     ).joinToString(" • ").ifBlank { null }
 
-    Scaffold { innerPadding ->
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding)
-                .imePadding()
-                .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-        ) {
-            if (!wizardDismissed) {
-                LisaPermissionWizardCard(
-                    status = permissionStatus,
-                    onRequestMicAndNotif = requestMicAndNotifications,
-                    onOpenOverlay = {
-                        LisaOnboardingPermissions.openOverlaySettings(context)
-                    },
-                    onOpenAppDetailsRestricted = {
-                        LisaOnboardingPermissions.openAppDetails(context)
-                    },
-                    onOpenAccessibility = {
-                        LisaOnboardingPermissions.openAccessibilitySettings(context)
-                    },
-                    onDismiss = { wizardDismissed = true },
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-            LisaMayaTopBarAndGuard(
-                activeSkillIds = activeSkillIds.toSet(),
-                installedPluginIds = installedPluginIds,
-                isListening = isListening,
-                isSpeaking = isSpeaking,
-                onOpenSkillsMarket = { activeSheet = LisaHomeSheet.Skills },
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Surface(
-                shape = RoundedCornerShape(36.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.18f),
-                modifier = Modifier.fillMaxWidth(),
-            ) {
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 14.dp),
-                    contentAlignment = Alignment.Center,
-                ) {
-                    LisaMotionAvatar(
-                        motionState = motionState,
-                        onTapAvatar = onMicClick,
-                        avatarSize = 208.dp,
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-
-            LisaChatAndComposerSection(
-                messages = messages.map { msg ->
-                    (if (msg.role == LisaMessageRole.User) "You" else "Lisa") to msg.text
-                },
-                errorText = errorText,
-                draftText = messageDraft,
-                isThinking = uiState == LisaUiState.Thinking,
-                onDraftChange = { messageDraft = it },
-                onSendText = { text ->
-                    if (uiState != LisaUiState.Thinking) {
-                        onSendMessage(text)
+    ModalNavigationDrawer(
+        drawerState = drawerState,
+        drawerContent = {
+            LisaSideDrawerContent(
+                selected = currentDrawerAction,
+                onSelect = { action ->
+                    currentDrawerAction = action
+                    scope.launch { drawerState.close() }
+                    when (action) {
+                        LisaDrawerAction.HOME -> activeBottomTab = LisaBottomTab.HOME
+                        LisaDrawerAction.ACCESSIBILITY ->
+                            LisaOnboardingPermissions.openAccessibilitySettings(context)
+                        LisaDrawerAction.API_KEY -> activeSheet = LisaHomeSheet.ApiKey
+                        LisaDrawerAction.JOURNAL -> activeSheet = LisaHomeSheet.Journal
+                        LisaDrawerAction.SKILLS -> activeSheet = LisaHomeSheet.Skills
+                        LisaDrawerAction.BROWSER -> onSendMessage("Browser खोलो")
+                        LisaDrawerAction.CODING,
+                        LisaDrawerAction.GAMES,
+                        LisaDrawerAction.PC_PHONE ->
+                            viewModel.appendAssistantBubble("${action.label} module jald hi add hoga.")
                     }
                 },
             )
-            Spacer(modifier = Modifier.height(8.dp))
+        },
+    ) {
+        Scaffold { innerPadding ->
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(innerPadding)
+                    .imePadding()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (!wizardDismissed) {
+                    LisaPermissionWizardCard(
+                        status = permissionStatus,
+                        onRequestMicAndNotif = requestMicAndNotifications,
+                        onOpenOverlay = {
+                            LisaOnboardingPermissions.openOverlaySettings(context)
+                        },
+                        onOpenAppDetailsRestricted = {
+                            LisaOnboardingPermissions.openAppDetails(context)
+                        },
+                        onOpenAccessibility = {
+                            LisaOnboardingPermissions.openAccessibilitySettings(context)
+                        },
+                        onDismiss = { wizardDismissed = true },
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+                LisaMayaTopBarAndGuard(
+                    activeSkillIds = activeSkillIds.toSet(),
+                    installedPluginIds = installedPluginIds,
+                    isListening = isListening,
+                    isSpeaking = isSpeaking,
+                    onOpenSkillsMarket = { activeSheet = LisaHomeSheet.Skills },
+                    onOpenDrawer = { scope.launch { drawerState.open() } },
+                )
+                Spacer(modifier = Modifier.height(8.dp))
 
-            pendingConfirmation?.let { confirm ->
-                Surface(
-                    shape = RoundedCornerShape(18.dp),
-                    color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(
-                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                LisaQuickStatusStrip(
+                    dateLabel = dateLabel,
+                    batteryLabel = batteryLabel,
+                    moodLabel = activePreset.label,
+                    voiceStateLabel = displayStatus,
+                    actions = quickActions,
+                    onActionClick = { item -> onSendMessage(item.commandText) },
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                if (activeBottomTab != LisaBottomTab.CHAT) {
+                    Surface(
+                        shape = RoundedCornerShape(36.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.18f),
+                        modifier = Modifier.fillMaxWidth(),
                     ) {
-                        Text(
-                            text = confirm.prompt,
-                            style = MaterialTheme.typography.bodySmall,
-                        )
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { onConfirmShortcut(confirm) }) {
-                                Text("Yes")
-                            }
-                            OutlinedButton(onClick = onCancelShortcut) {
-                                Text("Cancel")
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 14.dp),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            LisaMotionAvatar(
+                                motionState = motionState,
+                                onTapAvatar = onMicClick,
+                                avatarSize = 208.dp,
+                            )
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
+                LisaChatAndComposerSection(
+                    messages = messages.map { msg ->
+                        (if (msg.role == LisaMessageRole.User) "You" else "Lisa") to msg.text
+                    },
+                    errorText = errorText,
+                    draftText = messageDraft,
+                    isThinking = uiState == LisaUiState.Thinking,
+                    onDraftChange = { messageDraft = it },
+                    onSendText = { text ->
+                        if (uiState != LisaUiState.Thinking) {
+                            onSendMessage(text)
+                        }
+                    },
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+
+                pendingConfirmation?.let { confirm ->
+                    Surface(
+                        shape = RoundedCornerShape(18.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f),
+                        modifier = Modifier.fillMaxWidth(),
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                text = confirm.prompt,
+                                style = MaterialTheme.typography.bodySmall,
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(onClick = { onConfirmShortcut(confirm) }) {
+                                    Text("Yes")
+                                }
+                                OutlinedButton(onClick = onCancelShortcut) {
+                                    Text("Cancel")
+                                }
                             }
                         }
                     }
+                    Spacer(modifier = Modifier.height(8.dp))
+                }
+
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    quickChips.forEach { (label, prompt) ->
+                        FilterChip(
+                            selected = false,
+                            onClick = { onSendMessage(prompt) },
+                            label = { Text(label) },
+                        )
+                    }
+                    FilterChip(
+                        selected = motionState.danceEnabled,
+                        onClick = onToggleDance,
+                        label = { Text(if (motionState.danceEnabled) "Stop Dance" else "Dance") },
+                    )
+                }
+                Spacer(modifier = Modifier.height(8.dp))
+
+                LisaVoiceStageBar(
+                    isListening = isListening,
+                    isSpeaking = isSpeaking,
+                    activeTab = activeBottomTab,
+                    onMicClick = onMicClick,
+                    onInterruptClick = onInterruptClick,
+                    onTabSelect = { tab ->
+                        activeBottomTab = tab
+                        when (tab) {
+                            LisaBottomTab.HOME -> Unit
+                            LisaBottomTab.SCAN -> onSendMessage("camera kholo")
+                            LisaBottomTab.YOUTUBE -> onSendMessage("YouTube खोलो")
+                            LisaBottomTab.CHAT -> Unit
+                        }
+                    },
+                )
+                Spacer(modifier = Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    TextButton(
+                        onClick = { activeSheet = LisaHomeSheet.ApiKey },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) { Text("API Key") }
+                    TextButton(
+                        onClick = { activeSheet = LisaHomeSheet.Journal },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) { Text("Journal") }
+                    TextButton(
+                        onClick = { activeSheet = LisaHomeSheet.Skills },
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                    ) { Text("Skills & Market") }
                 }
                 Spacer(modifier = Modifier.height(8.dp))
             }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                quickChips.forEach { (label, prompt) ->
-                    FilterChip(
-                        selected = false,
-                        onClick = { onSendMessage(prompt) },
-                        label = { Text(label) },
-                    )
-                }
-                FilterChip(
-                    selected = motionState.danceEnabled,
-                    onClick = onToggleDance,
-                    label = { Text(if (motionState.danceEnabled) "Stop Dance" else "Dance") },
-                )
-            }
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Button(
-                onClick = onMicClick,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(64.dp),
-                shape = RoundedCornerShape(24.dp),
-            ) {
-                Text(
-                    text = when {
-                        isListening -> "Stop Listening"
-                        isSpeaking -> "Barge-in • Mic"
-                        else -> "Mic se baat karo"
-                    },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
-            }
-            Spacer(modifier = Modifier.height(6.dp))
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceEvenly,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                TextButton(
-                    onClick = { activeSheet = LisaHomeSheet.ApiKey },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                ) { Text("API Key") }
-                TextButton(
-                    onClick = { activeSheet = LisaHomeSheet.Journal },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                ) { Text("Journal") }
-                TextButton(
-                    onClick = { activeSheet = LisaHomeSheet.Skills },
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
-                ) { Text("Skills & Market") }
-            }
-            Spacer(modifier = Modifier.height(8.dp))
         }
     }
 
@@ -837,6 +922,7 @@ fun LisaMayaTopBarAndGuard(
     isSpeaking: Boolean,
     onOpenSkillsMarket: () -> Unit,
     modifier: Modifier = Modifier,
+    onOpenDrawer: () -> Unit = {},
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -946,24 +1032,39 @@ fun LisaMayaTopBarAndGuard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    Text(
-                        text = "Lisa • $statusLabel",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    TextButton(
+                        onClick = onOpenDrawer,
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                    ) {
                         Text(
-                            text = activePersonaLabel,
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.clickable(onClick = onOpenSkillsMarket),
+                            text = "☰",
+                            style = MaterialTheme.typography.titleMedium,
                         )
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                         Text(
-                            text = " • ${activeSkillIds.size} skills",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            text = "Lisa • $statusLabel",
+                            style = MaterialTheme.typography.titleSmall,
+                            fontWeight = FontWeight.SemiBold,
                         )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Text(
+                                text = activePersonaLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.clickable(onClick = onOpenSkillsMarket),
+                            )
+                            Text(
+                                text = " • ${activeSkillIds.size} skills",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                        }
                     }
                 }
                 Row(
@@ -1259,6 +1360,12 @@ fun LisaChatAndComposerSection(
             }
         }
     }
+}
+
+private fun readBatteryLabel(context: Context): String {
+    val manager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+    val pct = manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
+    return if (pct in 0..100) "Battery $pct%" else "Battery --"
 }
 
 private fun statusLabel(state: LisaUiState): String = when (state) {
