@@ -91,6 +91,7 @@ import com.lisa.ai.core.LisaUiState
 import com.lisa.ai.core.LisaViewModel
 import com.lisa.ai.market.LisaMarketPlugin
 import com.lisa.ai.memory.LisaJournalBackupRunner
+import com.lisa.ai.memory.LisaJournalSearch
 import com.lisa.ai.memory.LisaJournalStore
 import com.lisa.ai.motion.LisaMotionMode
 import com.lisa.ai.motion.LisaMotionRouter
@@ -586,6 +587,7 @@ private fun LisaMainShell(
     var messageDraft by rememberSaveable { mutableStateOf("") }
     var activeSheet by rememberSaveable { mutableStateOf<LisaHomeSheet?>(null) }
     var journalNotice by rememberSaveable { mutableStateOf<String?>(null) }
+    var journalQuery by rememberSaveable { mutableStateOf("") }
     var yaadeinNotice by rememberSaveable { mutableStateOf<String?>(null) }
     var currentDrawerAction by rememberSaveable { mutableStateOf(LisaDrawerAction.HOME) }
     var activeBottomTab by rememberSaveable { mutableStateOf(LisaBottomTab.HOME) }
@@ -1244,23 +1246,83 @@ private fun LisaMainShell(
                     }
 
                     LisaHomeSheet.Journal -> {
+                        val filteredEntries = remember(memoryEntries, journalQuery) {
+                            LisaJournalSearch.filterEntries(memoryEntries, journalQuery)
+                        }
                         Text(
                             text = "Persona • Journal & Voice",
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.SemiBold,
+                        )
+                        OutlinedTextField(
+                            value = journalQuery,
+                            onValueChange = { journalQuery = it },
+                            label = { Text("Search Journal / Yaadein") },
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth(),
                         )
                         LisaJournalAndVoiceRow(
                             store = journalStore,
                             activePreset = activePreset,
                             presets = LisaPersonaVoicePresets.allPresets(),
                             draftText = messageDraft,
+                            query = journalQuery,
+                            entries = filteredEntries,
                             onSelectPreset = onSelectVoicePreset,
                             onPreviewPreset = onPreviewVoicePreset,
                             onSavedNotice = {
                                 journalNotice = it
                                 memoryEntries = journalStore.listEntries(limit = 50)
                             },
+                            onEntriesChanged = {
+                                memoryEntries = journalStore.listEntries(limit = 50)
+                            },
                         )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Button(
+                                onClick = {
+                                    LisaJournalBackupRunner.exportToDownloadsOrFiles(
+                                        context = context,
+                                        store = journalStore,
+                                        entries = memoryEntries,
+                                    ).onSuccess { file ->
+                                        journalNotice = "Backup export ho gaya: ${file.name}"
+                                    }.onFailure { err ->
+                                        journalNotice = "Backup export fail hua: ${err.message ?: "unknown error"}"
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Export Backup", maxLines = 1)
+                            }
+                            OutlinedButton(
+                                onClick = {
+                                    val backupFile =
+                                        LisaJournalSearch.listBackupFiles(context).firstOrNull()
+                                    if (backupFile == null) {
+                                        journalNotice =
+                                            "Koi backup file nahi mili. Pehle Export Backup karo."
+                                    } else {
+                                        LisaJournalSearch.restoreFromFile(journalStore, backupFile)
+                                            .onSuccess { count ->
+                                                memoryEntries =
+                                                    journalStore.listEntries(limit = 50)
+                                                journalNotice = "$count entries restore ho gayi"
+                                            }
+                                            .onFailure { err ->
+                                                journalNotice =
+                                                    "Restore fail hua: ${err.message ?: "invalid backup"}"
+                                            }
+                                    }
+                                },
+                                modifier = Modifier.weight(1f),
+                            ) {
+                                Text("Restore Backup", maxLines = 1)
+                            }
+                        }
                         OutlinedButton(
                             onClick = {
                                 activeSheet = LisaHomeSheet.ApiKey
@@ -1484,16 +1546,13 @@ fun LisaJournalAndVoiceRow(
     activePreset: com.lisa.ai.voice.LisaVoicePreset,
     presets: List<com.lisa.ai.voice.LisaVoicePreset>,
     draftText: String,
+    query: String,
+    entries: List<com.lisa.ai.memory.LisaMemoryEntry>,
     onSelectPreset: (String) -> Unit,
     onPreviewPreset: (com.lisa.ai.voice.LisaVoicePreset) -> Unit,
     onSavedNotice: (String) -> Unit,
+    onEntriesChanged: () -> Unit,
 ) {
-    var recent by remember {
-        mutableStateOf(
-            store.listEntries(limit = 10).distinctBy { it.category to it.text }.take(3),
-        )
-    }
-
     Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
         Row(
             modifier = Modifier
@@ -1521,9 +1580,6 @@ fun LisaJournalAndVoiceRow(
                         draftText = draftText,
                         fallbackText = "Aaj ka quick check-in",
                     )
-                    recent = store.listEntries(limit = 10)
-                        .distinctBy { it.category to it.text }
-                        .take(3)
                     onSavedNotice(notice)
                 },
             ) { Text("Save Journal") }
@@ -1536,25 +1592,32 @@ fun LisaJournalAndVoiceRow(
                         draftText = draftText,
                         fallbackText = "Khaas yaad",
                     )
-                    recent = store.listEntries(limit = 10)
-                        .distinctBy { it.category to it.text }
-                        .take(3)
                     onSavedNotice(notice)
                 },
             ) { Text("Save Yaad") }
         }
-        recent.forEach { item ->
-            LisaJournalEntryRow(
-                entryId = item.id,
-                title = item.category,
-                body = item.text,
-                onDelete = { id ->
-                    store.deleteEntry(id)
-                    recent = store.listEntries(limit = 10)
-                        .distinctBy { it.category to it.text }
-                        .take(3)
+        if (entries.isEmpty()) {
+            Text(
+                text = if (query.isBlank()) {
+                    "Abhi koi journal entry nahi."
+                } else {
+                    "Is search se koi entry match nahi hui."
                 },
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+        } else {
+            entries.forEach { item ->
+                LisaJournalEntryRow(
+                    entryId = item.id,
+                    title = item.category,
+                    body = item.text,
+                    onDelete = { id ->
+                        store.deleteEntry(id)
+                        onEntriesChanged()
+                    },
+                )
+            }
         }
     }
 }
