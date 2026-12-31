@@ -40,8 +40,8 @@ class LisaWakeForegroundService : Service() {
                 attachRegisteredDetector()
                 if (!alwaysOnActive) {
                     alwaysOnActive = true
-                    val modelStatus = LisaWakeModelLoader.inspect(applicationContext)
-                    if (modelStatus.ready) {
+                    val wakePackReport = LisaWakePackValidator.inspect(applicationContext)
+                    if (wakePackReport.ready) {
                         onOfflineWakeWordDetected()
                     } else {
                         showWakePulse(1800L)
@@ -134,19 +134,21 @@ class LisaWakeForegroundService : Service() {
         }
     }
 
-    private fun buildNotification(): Notification =
-        NotificationCompat.Builder(this, CHANNEL_ID)
+    private fun buildNotification(): Notification {
+        val wakePackReport = LisaWakePackValidator.inspect(applicationContext)
+        val packStatus = if (wakePackReport.ready) "Hey Lisa Ready" else "Wake Pack Pending"
+        val contentText = if (LisaAlwaysOnWakeController.isEnabled(applicationContext)) {
+            "Wake Pad ON — $packStatus"
+        } else {
+            "Home ke baad bhi guard active — $packStatus"
+        }
+        return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Lisa Active")
-            .setContentText(
-                if (LisaAlwaysOnWakeController.isEnabled(applicationContext)) {
-                    "Wake Pad ON — Hey Lisa bol kar bolo."
-                } else {
-                    "Home ke baad bhi guard active hai."
-                },
-            )
+            .setContentText(contentText)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .build()
+    }
 
     companion object {
         const val CHANNEL_ID = "lisa_wake_guard_channel"

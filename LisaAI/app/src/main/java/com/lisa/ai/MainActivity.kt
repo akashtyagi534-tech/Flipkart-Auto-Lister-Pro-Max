@@ -142,7 +142,7 @@ import com.lisa.ai.voice.LisaVoiceController
 import com.lisa.ai.voice.LisaVoiceEvent
 import com.lisa.ai.voice.LisaVoicePreset
 import com.lisa.ai.voice.LisaWakeForegroundService
-import com.lisa.ai.voice.LisaWakeModelLoader
+import com.lisa.ai.voice.LisaWakePackValidator
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -606,7 +606,9 @@ private fun LisaMainShell(
     var alwaysOnWake by rememberSaveable {
         mutableStateOf(LisaAlwaysOnWakeController.isEnabled(context))
     }
-    val wakeModelStatus = remember(context) { LisaWakeModelLoader.inspect(context) }
+    var wakePackReport by remember(context) {
+        mutableStateOf(LisaWakePackValidator.inspect(context))
+    }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
     val isMarketplaceUnlocked = true // Testing phase: lock hata diya gaya
@@ -683,6 +685,7 @@ private fun LisaMainShell(
                 batteryLabel = readBatteryLabel(context)
                 memoryEntries = journalStore.listEntries(limit = 50)
                 alwaysOnWake = LisaAlwaysOnWakeController.isEnabled(context)
+                wakePackReport = LisaWakePackValidator.inspect(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -897,7 +900,7 @@ private fun LisaMainShell(
 
                             LisaWakePadBar(
                                 alwaysOnEnabled = alwaysOnWake,
-                                modelReady = wakeModelStatus.ready,
+                                modelReady = wakePackReport.ready,
                                 onToggleAlwaysOn = { enabled ->
                                     if (enabled) {
                                         val hasMic = ContextCompat.checkSelfPermission(
@@ -1593,7 +1596,9 @@ fun LisaWakeGuardCard(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
-    val wakeModelStatus = remember(context) { LisaWakeModelLoader.inspect(context) }
+    var wakePackReport by remember(context) {
+        mutableStateOf(LisaWakePackValidator.inspect(context))
+    }
     var wakeGuardEnabled by rememberSaveable {
         mutableStateOf(LisaAlwaysOnWakeController.isEnabled(context))
     }
@@ -1659,6 +1664,7 @@ fun LisaWakeGuardCard(
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
+                wakePackReport = LisaWakePackValidator.inspect(context)
                 val synced = LisaAlwaysOnWakeController.isEnabled(context)
                 wakeGuardEnabled = synced
                 guardNotice = if (synced) {
@@ -1744,10 +1750,10 @@ fun LisaWakeGuardCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = if (wakeModelStatus.ready) {
-                        "Wake pack ready: ${wakeModelStatus.fileCount} files (${wakeModelStatus.sourceLabel})"
+                    text = if (wakePackReport.ready) {
+                        "Hey Lisa Ready (${wakePackReport.detectedFiles.size} files • ${wakePackReport.source})"
                     } else {
-                        "Wake pack: ${wakeModelStatus.sourceLabel}"
+                        "Wake Pack Pending (${wakePackReport.source})"
                     },
                     color = LisaPalette.InkFaint,
                     fontSize = 10.5.sp,

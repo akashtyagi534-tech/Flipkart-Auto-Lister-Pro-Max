@@ -41,7 +41,7 @@ fun LisaWakePadBar(
             onClick = onTriggerWakeNow,
         ) {
             Text(
-                text = if (modelReady) "Hey Lisa" else "Wake Test",
+                text = if (modelReady) "Hey Lisa Ready" else "Wake Pack Pending",
                 maxLines = 1,
                 softWrap = false,
                 overflow = TextOverflow.Ellipsis,
