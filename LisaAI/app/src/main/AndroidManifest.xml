@@ -45,13 +45,19 @@
         android:theme="@style/Theme.LisaAI">
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:launchMode="singleTop">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="com.lisa.ai.action.START_ALWAYS_ON" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
         </activity>
 
+        <!-- Always-On/Wake Guard microphone foreground service; see FOREGROUND_SERVICE_MICROPHONE above. -->
         <service
             android:name=".voice.LisaWakeForegroundService"
             android:exported="false"

@@ -15,6 +15,7 @@ import com.lisa.ai.ui.LisaEdgeGlowOverlay
 
 class LisaWakeForegroundService : Service() {
     private var edgeGlow: LisaEdgeGlowOverlay? = null
+    private var alwaysOnActive = false
 
     override fun onCreate() {
         super.onCreate()
@@ -24,46 +25,54 @@ class LisaWakeForegroundService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         return when (intent?.action) {
-            ACTION_STOP -> {
-                LisaWakeWordEngine.stop()
-                edgeGlow?.hideImmediate()
-                stopForeground(STOP_FOREGROUND_REMOVE)
-                stopSelf()
+            ACTION_STOP,
+            LisaAlwaysOnWakeController.ACTION_STOP_ALWAYS_ON -> {
+                alwaysOnActive = false
+                stopWakeService()
                 START_NOT_STICKY
             }
-            ACTION_WAKE_GLOW -> {
-                ensureEdgeGlow()?.showWakePulse(durationMs = 3200L)
-                START_STICKY
-            }
-            else -> {
-                val notification = buildNotification()
-                try {
-                    startForeground(NOTIFICATION_ID, notification)
-                    // Normal foreground start par border glow ON nahi karna
-                } catch (err: Exception) {
-                    Log.w("LisaWakeGuard", "Foreground start fallback: ${err.javaClass.simpleName}")
+
+            LisaAlwaysOnWakeController.ACTION_START_ALWAYS_ON -> {
+                if (!ensureForegroundNotification()) {
                     stopSelf()
                     return START_NOT_STICKY
                 }
-                registeredDetector?.let { detector ->
-                    LisaWakeWordEngine.attachDetector(
-                        context = applicationContext,
-                        detector = detector,
-                    ) {
+                attachRegisteredDetector()
+                if (!alwaysOnActive) {
+                    alwaysOnActive = true
+                    val modelStatus = LisaWakeModelLoader.inspect(applicationContext)
+                    if (modelStatus.ready) {
                         onOfflineWakeWordDetected()
+                    } else {
+                        showWakePulse(1800L)
                     }
                 }
+                START_STICKY
+            }
+
+            ACTION_WAKE_GLOW -> {
+                showWakePulse(3200L)
+                START_STICKY
+            }
+
+            else -> {
+                if (!ensureForegroundNotification()) {
+                    stopSelf()
+                    return START_NOT_STICKY
+                }
+                attachRegisteredDetector()
                 START_STICKY
             }
         }
     }
 
     fun onOfflineWakeWordDetected() {
-        ensureEdgeGlow()?.showWakePulse(3200L)
+        showWakePulse(3200L)
         onWakeCallback?.invoke()
     }
 
     override fun onDestroy() {
+        alwaysOnActive = false
         LisaWakeWordEngine.release()
         edgeGlow?.hideImmediate()
         edgeGlow = null
@@ -71,6 +80,38 @@ class LisaWakeForegroundService : Service() {
     }
 
     override fun onBind(intent: Intent?): IBinder? = null
+
+    private fun ensureForegroundNotification(): Boolean {
+        return try {
+            startForeground(NOTIFICATION_ID, buildNotification())
+            true
+        } catch (err: Exception) {
+            Log.w("LisaWakeGuard", "Foreground start fallback: ${err.javaClass.simpleName}")
+            false
+        }
+    }
+
+    private fun attachRegisteredDetector() {
+        registeredDetector?.let { detector ->
+            LisaWakeWordEngine.attachDetector(
+                context = applicationContext,
+                detector = detector,
+            ) {
+                onOfflineWakeWordDetected()
+            }
+        }
+    }
+
+    private fun stopWakeService() {
+        LisaWakeWordEngine.stop()
+        edgeGlow?.hideImmediate()
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun showWakePulse(durationMs: Long) {
+        ensureEdgeGlow()?.showWakePulse(durationMs)
+    }
 
     private fun ensureEdgeGlow(): LisaEdgeGlowOverlay? {
         if (edgeGlow == null &&
@@ -86,7 +127,7 @@ class LisaWakeForegroundService : Service() {
             val channel = NotificationChannel(
                 CHANNEL_ID,
                 "Lisa Wake Guard",
-                NotificationManager.IMPORTANCE_LOW
+                NotificationManager.IMPORTANCE_LOW,
             )
             val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.createNotificationChannel(channel)
@@ -96,7 +137,13 @@ class LisaWakeForegroundService : Service() {
     private fun buildNotification(): Notification =
         NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle("Lisa Active")
-            .setContentText("Home ke baad bhi guard active hai.")
+            .setContentText(
+                if (LisaAlwaysOnWakeController.isEnabled(applicationContext)) {
+                    "Wake Pad ON — Hey Lisa bol kar bolo."
+                } else {
+                    "Home ke baad bhi guard active hai."
+                },
+            )
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
             .setOngoing(true)
             .build()
@@ -137,6 +184,10 @@ class LisaWakeForegroundService : Service() {
                 action = ACTION_WAKE_GLOW
             }
             runCatching { context.startService(intent) }
+        }
+
+        fun triggerWakeNow() {
+            onWakeCallback?.invoke()
         }
 
         fun safeSetEnabled(context: Context, enabled: Boolean): Result<Unit> = runCatching {

@@ -133,7 +133,9 @@ import com.lisa.ai.ui.LisaYaadeinScreen
 import com.lisa.ai.ui.LisaProUnlockScreen
 import com.lisa.ai.ui.LisaScannerScreen
 import com.lisa.ai.ui.LisaVoiceStageBar
+import com.lisa.ai.ui.LisaWakePadBar
 import com.lisa.ai.ui.lisaLearnedTasks
+import com.lisa.ai.voice.LisaAlwaysOnWakeController
 import com.lisa.ai.voice.LisaPersonaVoicePresets
 import com.lisa.ai.voice.LisaVoiceController
 import com.lisa.ai.voice.LisaVoiceEvent
@@ -244,6 +246,7 @@ class MainActivity : ComponentActivity() {
         LisaWakeForegroundService.setOnWakeCallback {
             voiceController.triggerWakeWordDetected()
         }
+        handleAlwaysOnIntent(intent)
 
         setContent {
             val isListening by voiceController.isListening.collectAsStateWithLifecycle()
@@ -303,6 +306,9 @@ class MainActivity : ComponentActivity() {
                         pendingConfirmation = currentConfirmation,
                         onConfirmShortcut = { confirm -> confirmShortcut(confirm) },
                         onCancelShortcut = { cancelShortcut() },
+                        onTriggerWakeNow = {
+                            LisaWakeForegroundService.triggerWakeNow()
+                        },
                     )
                 }
             }
@@ -393,6 +399,28 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        handleAlwaysOnIntent(intent)
+    }
+
+    override fun onResume() {
+        super.onResume()
+        LisaAlwaysOnWakeController.syncOnResume(applicationContext)
+    }
+
+    private fun handleAlwaysOnIntent(intent: Intent?) {
+        when (intent?.action) {
+            LisaAlwaysOnWakeController.ACTION_START_ALWAYS_ON -> {
+                LisaAlwaysOnWakeController.setEnabled(applicationContext, true)
+            }
+            LisaAlwaysOnWakeController.ACTION_STOP_ALWAYS_ON -> {
+                LisaAlwaysOnWakeController.setEnabled(applicationContext, false)
+            }
+        }
+    }
+
     override fun onDestroy() {
         LisaWakeForegroundService.setOnWakeCallback(null)
         viewModel.onBargeIn = null
@@ -426,6 +454,7 @@ private fun LisaAppRoot(
     pendingConfirmation: LisaCommandResult.NeedsConfirmation?,
     onConfirmShortcut: (LisaCommandResult.NeedsConfirmation) -> Unit,
     onCancelShortcut: () -> Unit,
+    onTriggerWakeNow: () -> Unit,
 ) {
     val context = LocalContext.current
     val onboardingStore = remember(context) { LisaOnboardingStore(context.applicationContext) }
@@ -496,6 +525,7 @@ private fun LisaAppRoot(
             pendingConfirmation = pendingConfirmation,
             onConfirmShortcut = onConfirmShortcut,
             onCancelShortcut = onCancelShortcut,
+            onTriggerWakeNow = onTriggerWakeNow,
             onReplayCorePermissions = { stage = LisaOnboardingStage.CorePermissions },
             onReplaySystemPermissions = { stage = LisaOnboardingStage.SystemPermissions },
         )
@@ -526,6 +556,7 @@ private fun LisaMainShell(
     pendingConfirmation: LisaCommandResult.NeedsConfirmation?,
     onConfirmShortcut: (LisaCommandResult.NeedsConfirmation) -> Unit,
     onCancelShortcut: () -> Unit,
+    onTriggerWakeNow: () -> Unit,
     onReplayCorePermissions: () -> Unit,
     onReplaySystemPermissions: () -> Unit,
 ) {
@@ -568,8 +599,20 @@ private fun LisaMainShell(
     var pendingUpdateVersion by rememberSaveable {
         mutableStateOf(updateStore.resolvePendingVersion(BuildConfig.VERSION_NAME))
     }
+    var alwaysOnWake by rememberSaveable {
+        mutableStateOf(LisaAlwaysOnWakeController.isEnabled(context))
+    }
+    val wakeModelStatus = remember(context) { LisaWakeModelLoader.inspect(context) }
     val drawerState = rememberDrawerState(initialValue = DrawerValue.Closed)
     val scope = rememberCoroutineScope()
+
+    fun openHomeStage() {
+        currentDrawerAction = LisaDrawerAction.HOME
+        activeBottomTab = LisaBottomTab.HOME
+        secondaryRoute = null
+        activeSheet = null
+        scope.launch { drawerState.close() }
+    }
 
     // Document / file attach picker for chat.
     val attachLauncher = rememberLauncherForActivityResult(
@@ -610,6 +653,7 @@ private fun LisaMainShell(
             if (event == Lifecycle.Event.ON_RESUME) {
                 batteryLabel = readBatteryLabel(context)
                 memoryEntries = journalStore.listEntries(limit = 50)
+                alwaysOnWake = LisaAlwaysOnWakeController.isEnabled(context)
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -716,10 +760,7 @@ private fun LisaMainShell(
         currentDrawerAction = action
         scope.launch { drawerState.close() }
         when (action) {
-            LisaDrawerAction.HOME, LisaDrawerAction.LISA_HOME -> {
-                secondaryRoute = null
-                activeBottomTab = LisaBottomTab.HOME
-            }
+            LisaDrawerAction.HOME, LisaDrawerAction.LISA_HOME -> openHomeStage()
             LisaDrawerAction.PERSONA -> {
                 secondaryRoute = null
                 activeSheet = LisaHomeSheet.Journal
@@ -818,6 +859,30 @@ private fun LisaMainShell(
                                 }
                             }
 
+                            LisaWakePadBar(
+                                alwaysOnEnabled = alwaysOnWake,
+                                modelReady = wakeModelStatus.ready,
+                                onToggleAlwaysOn = { enabled ->
+                                    if (enabled) {
+                                        val hasMic = ContextCompat.checkSelfPermission(
+                                            context,
+                                            Manifest.permission.RECORD_AUDIO,
+                                        ) == PackageManager.PERMISSION_GRANTED
+                                        if (!hasMic) {
+                                            Toast.makeText(
+                                                context,
+                                                "Wake Pad ke liye microphone permission chahiye.",
+                                                Toast.LENGTH_SHORT,
+                                            ).show()
+                                            return@LisaWakePadBar
+                                        }
+                                    }
+                                    alwaysOnWake = enabled
+                                    LisaAlwaysOnWakeController.setEnabled(context, enabled)
+                                },
+                                onTriggerWakeNow = onTriggerWakeNow,
+                            )
+
                             LisaVoiceStageBar(
                                 isListening = isListening,
                                 isSpeaking = isSpeaking,
@@ -825,8 +890,12 @@ private fun LisaMainShell(
                                 onMicClick = onMicClick,
                                 onInterruptClick = onInterruptClick,
                                 onTabSelect = { tab ->
-                                    secondaryRoute = null
-                                    activeBottomTab = tab
+                                    if (tab == LisaBottomTab.HOME) {
+                                        openHomeStage()
+                                    } else {
+                                        secondaryRoute = null
+                                        activeBottomTab = tab
+                                    }
                                 },
                             )
                         }
@@ -1481,11 +1550,11 @@ fun LisaWakeGuardCard(
     val lifecycleOwner = LocalLifecycleOwner.current
     val wakeModelStatus = remember(context) { LisaWakeModelLoader.inspect(context) }
     var wakeGuardEnabled by rememberSaveable {
-        mutableStateOf(LisaWakeForegroundService.isEnabled(context))
+        mutableStateOf(LisaAlwaysOnWakeController.isEnabled(context))
     }
     var guardNotice by rememberSaveable {
         mutableStateOf(
-            if (LisaWakeForegroundService.isEnabled(context)) {
+            if (LisaAlwaysOnWakeController.isEnabled(context)) {
                 "Wake Guard ON (foreground mic active)."
             } else {
                 "Tap mic anytime if background wake is off."
@@ -1512,7 +1581,7 @@ fun LisaWakeGuardCard(
     val notificationPermissionLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission(),
     ) { _ ->
-        LisaWakeForegroundService.safeSetEnabled(context, true)
+        LisaAlwaysOnWakeController.setEnabled(context, true)
         wakeGuardEnabled = true
         requestOverlayPermission()
         guardNotice = "Wake Guard ON (tap mic anytime as fallback)."
@@ -1530,14 +1599,14 @@ fun LisaWakeGuardCard(
             ) {
                 notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
             } else {
-                LisaWakeForegroundService.safeSetEnabled(context, true)
+                LisaAlwaysOnWakeController.setEnabled(context, true)
                 wakeGuardEnabled = true
                 requestOverlayPermission()
                 guardNotice = "Wake Guard ON (foreground mic active)."
             }
         } else {
             wakeGuardEnabled = false
-            LisaWakeForegroundService.safeSetEnabled(context, false)
+            LisaAlwaysOnWakeController.setEnabled(context, false)
             guardNotice = "Mic permission denied — using tap-to-talk fallback."
         }
     }
@@ -1545,7 +1614,7 @@ fun LisaWakeGuardCard(
     DisposableEffect(lifecycleOwner, context) {
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
-                val synced = LisaWakeForegroundService.isEnabled(context)
+                val synced = LisaAlwaysOnWakeController.isEnabled(context)
                 wakeGuardEnabled = synced
                 guardNotice = if (synced) {
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M &&
@@ -1597,7 +1666,7 @@ fun LisaWakeGuardCard(
                     onCheckedChange = { wantEnable ->
                         if (!wantEnable) {
                             wakeGuardEnabled = false
-                            LisaWakeForegroundService.safeSetEnabled(context, false)
+                            LisaAlwaysOnWakeController.setEnabled(context, false)
                             guardNotice = "Wake Guard OFF — tap-to-talk ready."
                             return@Switch
                         }
@@ -1617,7 +1686,7 @@ fun LisaWakeGuardCard(
                         ) {
                             notificationPermissionLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
                         } else {
-                            LisaWakeForegroundService.safeSetEnabled(context, true)
+                            LisaAlwaysOnWakeController.setEnabled(context, true)
                             wakeGuardEnabled = true
                             requestOverlayPermission()
                             guardNotice = "Wake Guard ON (foreground mic active)."
