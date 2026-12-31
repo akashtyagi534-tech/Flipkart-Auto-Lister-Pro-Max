@@ -1,20 +1,24 @@
 package com.lisa.ai.core
 
 import android.app.Application
-import android.content.Context
-import android.content.SharedPreferences
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.lisa.ai.BuildConfig
 import com.lisa.ai.market.LisaMarketPlugin
 import com.lisa.ai.market.LisaMarketRepository
+import com.lisa.ai.memory.LisaJournalStore
+import com.lisa.ai.security.LisaApiKeyFlow
+import com.lisa.ai.skills.LisaSkillDefinition
+import com.lisa.ai.skills.LisaSkillPromptBridge
 import com.lisa.ai.skills.LisaSkillsRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.UUID
 
 enum class LisaMessageRole {
@@ -38,15 +42,11 @@ class LisaViewModel(
         application = application,
         engine = ByokGeminiEngine(
             apiKeyProvider = {
-                application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-                    .getString(KEY_GEMINI_API_KEY, null)
+                LisaApiKeyFlow.loadOrMigrateGeminiKey(application)
             },
             model = BuildConfig.GEMINI_MODEL,
         ),
     )
-
-    private val preferences: SharedPreferences =
-        application.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
 
     private val skillsRepository = LisaSkillsRepository(application)
     private val _activeSkillIds = MutableStateFlow(
@@ -58,6 +58,8 @@ class LisaViewModel(
     private val _marketPlugins = MutableStateFlow(marketRepository.loadCachedCatalog().plugins)
     val marketPlugins: StateFlow<List<LisaMarketPlugin>> = _marketPlugins.asStateFlow()
 
+    private val journalStore = LisaJournalStore(application)
+
     private val _installedPluginIds = MutableStateFlow(marketRepository.getInstalledPluginIds())
     val installedPluginIds: StateFlow<Set<String>> = _installedPluginIds.asStateFlow()
 
@@ -68,7 +70,7 @@ class LisaViewModel(
     val messages: StateFlow<List<LisaChatMessage>> = _messages.asStateFlow()
 
     private val _apiKey = MutableStateFlow(
-        preferences.getString(KEY_GEMINI_API_KEY, "").orEmpty(),
+        LisaApiKeyFlow.loadOrMigrateGeminiKey(application).orEmpty(),
     )
     val apiKey: StateFlow<String> = _apiKey.asStateFlow()
 
@@ -101,15 +103,23 @@ class LisaViewModel(
     }
 
     fun saveApiKey(apiKey: String) {
+        val appContext = getApplication<Application>()
         val normalized = apiKey.trim()
-        _apiKey.value = normalized
-        preferences.edit().apply {
-            if (normalized.isEmpty()) {
-                remove(KEY_GEMINI_API_KEY)
-            } else {
-                putString(KEY_GEMINI_API_KEY, normalized)
+        if (normalized.isEmpty()) {
+            clearApiKey()
+            return
+        }
+        if (LisaApiKeyFlow.saveGeminiKey(appContext, normalized)) {
+            _apiKey.value = normalized
+            if (_uiState.value is LisaUiState.Error) {
+                _uiState.value = LisaUiState.Idle
             }
-        }.apply()
+        }
+    }
+
+    fun clearApiKey() {
+        LisaApiKeyFlow.clearGeminiKey(getApplication<Application>())
+        _apiKey.value = ""
         if (_uiState.value is LisaUiState.Error) {
             _uiState.value = LisaUiState.Idle
         }
@@ -123,6 +133,16 @@ class LisaViewModel(
             return
         }
 
+        val recentTurns = _messages.value
+            .takeLast(MAX_CONTEXT_TURNS)
+            .map { entry ->
+                LisaTurnSnapshot(
+                    isUser = entry.role == LisaMessageRole.User,
+                    text = entry.text,
+                )
+            }
+        val activeSkillIdsSnapshot = _activeSkillIds.value
+
         val userMessage = LisaChatMessage(
             id = nextMessageId++,
             role = LisaMessageRole.User,
@@ -132,11 +152,28 @@ class LisaViewModel(
         _uiState.value = LisaUiState.Thinking
 
         viewModelScope.launch {
+            val outgoingMessage = withContext(Dispatchers.IO) {
+                val skillGuidance = buildSkillGuidance(
+                    userMessage = message,
+                    activeSkillIds = activeSkillIdsSnapshot,
+                )
+                val contextBlock = LisaContextBridge.buildContextBlock(
+                    recentTurns = recentTurns,
+                    journalStore = journalStore,
+                    skillGuidance = skillGuidance,
+                )
+                if (contextBlock.isBlank()) {
+                    message
+                } else {
+                    "[Context]\n$contextBlock\n\n[Message]\n$message"
+                }
+            }
+
             val result = engine.sendTurn(
                 LisaTurnRequest(
                     sessionId = sessionId,
-                    message = message,
-                    activeSkillIds = _activeSkillIds.value,
+                    message = outgoingMessage,
+                    activeSkillIds = activeSkillIdsSnapshot,
                 ),
             )
 
@@ -198,9 +235,35 @@ class LisaViewModel(
         _activeSkillIds.value = (baseSkills + enabledFromMarket).distinct()
     }
 
+    private fun buildSkillGuidance(
+        userMessage: String,
+        activeSkillIds: List<String>,
+    ): String {
+        val activeIdSet = activeSkillIds.toSet()
+        if (activeIdSet.isEmpty()) return ""
+        val activeDefinitions = skillsRepository.loadCachedManifest().skills
+            .filter { it.id in activeIdSet }
+            .map { item ->
+                LisaSkillDefinition(
+                    id = item.id,
+                    title = item.name,
+                    promptHint = item.promptHint,
+                    isLocalOnly = item.id.trim().lowercase() in LOCAL_ONLY_SKILL_IDS,
+                )
+            }
+        return LisaSkillPromptBridge.buildActiveSkillContext(
+            activeSkills = activeDefinitions,
+            userInput = userMessage,
+        )
+    }
+
     companion object {
-        internal const val PREFS_NAME = "lisa_ai_settings"
-        internal const val KEY_GEMINI_API_KEY = "gemini_api_key"
         private const val SPEAKING_DISPLAY_MS = 400L
+        private const val MAX_CONTEXT_TURNS = 6
+        private val LOCAL_ONLY_SKILL_IDS = setOf(
+            "offline-call-control",
+            "lisa-device-control",
+            "lisa-phone-automation",
+        )
     }
 }

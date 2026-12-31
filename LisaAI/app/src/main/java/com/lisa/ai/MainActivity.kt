@@ -7,6 +7,7 @@ import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.provider.Settings
+import android.speech.SpeechRecognizer
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
@@ -67,7 +68,6 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.lisa.ai.automation.LisaAccessibilityService
 import com.lisa.ai.automation.LisaCommandResult
-import com.lisa.ai.automation.OfflineCommandRouter
 import com.lisa.ai.core.LisaMessageRole
 import com.lisa.ai.core.LisaUiState
 import com.lisa.ai.core.LisaViewModel
@@ -76,9 +76,11 @@ import com.lisa.ai.memory.LisaJournalStore
 import com.lisa.ai.motion.LisaMotionRouter
 import com.lisa.ai.motion.LisaMotionState
 import com.lisa.ai.offline.LisaCallController
+import com.lisa.ai.skills.LisaSkillExecutor
 import com.lisa.ai.ui.LisaMotionAvatar
 import com.lisa.ai.ui.LisaOnboardingPermissions
 import com.lisa.ai.ui.LisaPermissionWizardCard
+import com.lisa.ai.ui.LisaTextFormatter
 import com.lisa.ai.voice.LisaPersonaVoicePresets
 import com.lisa.ai.voice.LisaVoiceController
 import com.lisa.ai.voice.LisaVoiceEvent
@@ -109,6 +111,7 @@ class MainActivity : ComponentActivity() {
         MutableStateFlow<LisaCommandResult.NeedsConfirmation?>(null)
     private lateinit var voiceController: LisaVoiceController
     private lateinit var callController: LisaCallController
+    private lateinit var skillExecutor: LisaSkillExecutor
 
     private val recordAudioPermissionLauncher =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { granted ->
@@ -125,8 +128,25 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
 
         callController = LisaCallController(applicationContext)
+        skillExecutor = LisaSkillExecutor(
+            context = this,
+            hostActivity = this,
+            onCallAction = { answer ->
+                if (answer) callController.answerCall() else callController.endCall()
+            },
+            onAccessibilityAction = { action ->
+                LisaAccessibilityService.instance?.performShortcut(action) == true
+            },
+            onScreenKeepAwakeChange = { keep ->
+                viewModel.setScreenKeepAwake(keep)
+            },
+        )
         voiceController = LisaVoiceController(applicationContext) { event ->
             runOnUiThread {
+                if (event is LisaVoiceEvent.Error && isNoMatchSpeechError(event.message)) {
+                    voiceEvent.value = null
+                    return@runOnUiThread
+                }
                 voiceEvent.value = event
                 if (event is LisaVoiceEvent.FinalTranscript) {
                     sendUserMessage(event.text)
@@ -238,33 +258,25 @@ class MainActivity : ComponentActivity() {
         val clean = rawText.trim()
         if (clean.isBlank()) return
 
-        when (
-            val result = OfflineCommandRouter.route(
-                context = this,
-                rawInput = clean,
-                hostActivity = this,
-                onCallAction = { answer ->
-                    if (answer) callController.answerCall() else callController.endCall()
-                },
-                onAccessibilityAction = { action ->
-                    LisaAccessibilityService.instance?.performShortcut(action) == true
-                },
-                onScreenKeepAwakeChange = { keepAwake ->
-                    viewModel.setScreenKeepAwake(keepAwake)
-                },
-            )
-        ) {
-            is LisaCommandResult.Handled -> {
+        val result = skillExecutor.execute(
+            skillId = "lisa-device-control",
+            userInput = clean,
+        )
+        when {
+            result.requiresConfirmation && !result.confirmationKey.isNullOrBlank() -> {
+                pendingConfirmation.value = LisaCommandResult.NeedsConfirmation(
+                    actionKey = result.confirmationKey,
+                    prompt = result.reply,
+                )
+                viewModel.appendAssistantBubble(result.reply)
+                speakAssistantReply(result.reply)
+            }
+            result.handled -> {
                 pendingConfirmation.value = null
-                viewModel.appendAssistantBubble(result.spokenReply)
-                speakAssistantReply(result.spokenReply)
+                viewModel.appendAssistantBubble(result.reply)
+                speakAssistantReply(result.reply)
             }
-            is LisaCommandResult.NeedsConfirmation -> {
-                pendingConfirmation.value = result
-                viewModel.appendAssistantBubble(result.prompt)
-                speakAssistantReply(result.prompt)
-            }
-            LisaCommandResult.NotHandled -> {
+            else -> {
                 pendingConfirmation.value = null
                 viewModel.sendMessage(clean)
             }
@@ -272,10 +284,17 @@ class MainActivity : ComponentActivity() {
     }
 
     private fun confirmShortcut(confirm: LisaCommandResult.NeedsConfirmation) {
-        val result = OfflineCommandRouter.executeConfirmed(this, confirm.actionKey)
+        val result = skillExecutor.executeConfirmed(confirm.actionKey)
         pendingConfirmation.value = null
-        viewModel.appendAssistantBubble(result.spokenReply)
-        speakAssistantReply(result.spokenReply)
+        viewModel.appendAssistantBubble(result.reply)
+        speakAssistantReply(result.reply)
+    }
+
+    private fun isNoMatchSpeechError(message: String): Boolean {
+        val prefix = "STT error code:"
+        if (!message.startsWith(prefix)) return false
+        val code = message.removePrefix(prefix).trim().toIntOrNull()
+        return code == SpeechRecognizer.ERROR_NO_MATCH
     }
 
     private fun cancelShortcut() {
@@ -595,6 +614,10 @@ private fun LisaChatScreen(
                                 apiKeyDraft = normalized
                                 viewModel.saveApiKey(normalized)
                             },
+                            onClear = {
+                                apiKeyDraft = ""
+                                viewModel.clearApiKey()
+                            },
                         )
                     }
 
@@ -652,6 +675,7 @@ private fun ApiKeySettings(
     hasSavedKey: Boolean,
     onApiKeyChange: (String) -> Unit,
     onSave: () -> Unit,
+    onClear: () -> Unit,
 ) {
     Column(
         modifier = Modifier.fillMaxWidth(),
@@ -678,10 +702,15 @@ private fun ApiKeySettings(
             Button(onClick = onSave) {
                 Text("Save")
             }
+            if (hasSavedKey) {
+                OutlinedButton(onClick = onClear) {
+                    Text("Clear")
+                }
+            }
         }
         Text(
             text = if (hasSavedKey) {
-                "API key saved on this device."
+                "API key saved securely on this device."
             } else {
                 "Your key is stored only on this device."
             },
@@ -1164,6 +1193,7 @@ fun LisaChatAndComposerSection(
                 } else {
                     messages.takeLast(12).forEach { (sender, text) ->
                         val isUser = sender == "You"
+                        val displayText = LisaTextFormatter.cleanBubbleText(text)
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = if (isUser) Arrangement.End else Arrangement.Start,
@@ -1192,7 +1222,7 @@ fun LisaChatAndComposerSection(
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                     Text(
-                                        text = text,
+                                        text = displayText,
                                         style = MaterialTheme.typography.bodyMedium,
                                     )
                                 }
