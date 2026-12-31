@@ -165,7 +165,10 @@ import com.lisa.ai.voice.LisaVoiceController
 import com.lisa.ai.voice.LisaVoiceEvent
 import com.lisa.ai.voice.LisaVoicePreset
 import com.lisa.ai.voice.LisaWakeForegroundService
+import com.lisa.ai.voice.LisaVoskWakeSetup
 import com.lisa.ai.voice.LisaWakePackValidator
+import com.lisa.ai.voice.LisaWakeSensitivity
+import com.lisa.ai.voice.LisaWakeSettingsStore
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -426,6 +429,10 @@ class MainActivity : ComponentActivity() {
                         onRequestSocialReply = { draft -> requestSocialReplyConfirmation(draft) },
                         onOpenSocialFallback = { draft -> openSocialAppFallback(draft) },
                         onVoiceStateChanged = { listening, speaking ->
+                            // Pause the offline wake loop while Lisa is active so her own
+                            // voice cannot self-trigger wake; barge-in/lip-sync stay owned
+                            // by LisaVoiceController (silence => mouth closed).
+                            LisaWakeForegroundService.setVoiceBusy(listening || speaking)
                             motionState.value = LisaMotionRouter.resolveCommand(
                                 rawInput = "",
                                 current = motionState.value,
@@ -706,6 +713,7 @@ class MainActivity : ComponentActivity() {
         LisaWakeForegroundService.setOnWakeCallback(null)
         viewModel.onBargeIn = null
         viewModel.onReply = null
+        LisaWakeForegroundService.setVoiceBusy(false)
         if (::voiceController.isInitialized) {
             voiceController.attachLiveBargeIn(null)
         }
@@ -2043,6 +2051,9 @@ fun LisaWakeGuardCard(
     var wakePackReport by remember(context) {
         mutableStateOf(LisaWakePackValidator.inspect(context))
     }
+    var wakeSettings by remember(context) {
+        mutableStateOf(LisaWakeSettingsStore.load(context))
+    }
     var wakeGuardEnabled by rememberSaveable {
         mutableStateOf(LisaAlwaysOnWakeController.isEnabled(context))
     }
@@ -2109,6 +2120,7 @@ fun LisaWakeGuardCard(
         val observer = LifecycleEventObserver { _, event ->
             if (event == Lifecycle.Event.ON_RESUME) {
                 wakePackReport = LisaWakePackValidator.inspect(context)
+                wakeSettings = LisaWakeSettingsStore.load(context)
                 val synced = LisaAlwaysOnWakeController.isEnabled(context)
                 wakeGuardEnabled = synced
                 guardNotice = if (synced) {
@@ -2195,7 +2207,15 @@ fun LisaWakeGuardCard(
             ) {
                 Text(
                     text = if (wakePackReport.ready) {
-                        "Hey Lisa Ready (${wakePackReport.detectedFiles.size} files • ${wakePackReport.source})"
+                        val lastStatus = LisaWakeForegroundService.lastVoskStatus()
+                        when {
+                            LisaVoskWakeSetup.isModelReady(context) ->
+                                "Hey Lisa Ready (Vosk offline • ${wakePackReport.detectedFiles.size} files)"
+                            lastStatus.isNotBlank() && !lastStatus.contains("ready", ignoreCase = true) ->
+                                "Wake model issue: $lastStatus"
+                            else ->
+                                "Hey Lisa Ready (Vosk first-start extract • ${wakePackReport.detectedFiles.size} asset)"
+                        }
                     } else {
                         "Wake Pack Pending (${wakePackReport.source})"
                     },
@@ -2221,6 +2241,60 @@ fun LisaWakeGuardCard(
                             }
                         }
                         .padding(horizontal = 8.dp, vertical = 4.dp),
+                )
+            }
+            Text(
+                text = "Wake sensitivity (Vosk: \"Hey Lisa\" / \"Lisa\")",
+                color = LisaPalette.InkSoft,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.SemiBold,
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                LisaWakeSensitivity.entries.forEach { level ->
+                    FilterChip(
+                        selected = wakeSettings.sensitivity == level,
+                        onClick = {
+                            LisaWakeSettingsStore.setSensitivity(context, level)
+                            wakeSettings = wakeSettings.copy(sensitivity = level)
+                            guardNotice = "Wake sensitivity: ${level.label}."
+                        },
+                        label = { Text(level.label, fontSize = 11.sp) },
+                    )
+                }
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Wake cooldown (3.5s)",
+                        color = LisaPalette.Ink,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "On rakhne par ek wake ke turant baad dobara trigger nahi hoga.",
+                        color = LisaPalette.InkSoft,
+                        fontSize = 10.5.sp,
+                        lineHeight = 14.sp,
+                    )
+                }
+                Switch(
+                    checked = wakeSettings.cooldownEnabled,
+                    onCheckedChange = { enabled ->
+                        LisaWakeSettingsStore.setCooldownEnabled(context, enabled)
+                        wakeSettings = wakeSettings.copy(cooldownEnabled = enabled)
+                        guardNotice = if (enabled) {
+                            "Wake cooldown ON (3.5s)."
+                        } else {
+                            "Wake cooldown OFF."
+                        }
+                    },
                 )
             }
         }

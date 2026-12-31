@@ -25,6 +25,11 @@ android {
         versionCode = 1
         versionName = "1.0.0"
 
+        ndk {
+            // Vosk ships native libs; keep phone + emulator ABIs (drop legacy x86).
+            abiFilters += listOf("arm64-v8a", "armeabi-v7a", "x86_64")
+        }
+
         val localProps = Properties().apply {
             val f = rootProject.file("local.properties")
             if (f.exists()) {
@@ -87,6 +92,9 @@ dependencies {
     implementation("androidx.lifecycle:lifecycle-viewmodel-ktx:2.8.3")
     // Gemini Live full-duplex voice WebSocket transport (LV protocol).
     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+    // Offline wake-word engine (Vosk) + its JNA native bridge.
+    implementation("com.alphacephei:vosk-android:0.3.47@aar")
+    implementation("net.java.dev.jna:jna:5.13.0@aar")
 
     testImplementation("junit:junit:4.13.2")
     testImplementation("org.json:json:20240303")

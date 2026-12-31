@@ -9,6 +9,9 @@ interface LisaWakeWordDetector {
     fun startListening(onWakeDetected: (keyword: String, confidence: Float) -> Unit)
     fun stopListening()
     fun release()
+
+    /** Optional pause hook (e.g. while Lisa is speaking/listening) so wake never self-triggers. */
+    fun setPaused(paused: Boolean) = Unit
 }
 
 /**
@@ -55,6 +58,12 @@ object LisaWakeWordEngine {
     fun stop() {
         activeDetector?.stopListening()
     }
+
+    fun setPaused(paused: Boolean) {
+        runCatching { activeDetector?.setPaused(paused) }
+    }
+
+    fun activeEngineName(): String? = activeDetector?.engineName
 
     fun release() {
         activeDetector?.release()
