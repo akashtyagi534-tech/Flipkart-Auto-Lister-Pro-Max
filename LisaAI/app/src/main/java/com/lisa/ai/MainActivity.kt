@@ -78,13 +78,19 @@ import com.lisa.ai.core.LisaMessageRole
 import com.lisa.ai.core.LisaUiState
 import com.lisa.ai.core.LisaViewModel
 import com.lisa.ai.market.LisaMarketPlugin
+import com.lisa.ai.memory.LisaJournalBackupRunner
 import com.lisa.ai.memory.LisaJournalStore
+import com.lisa.ai.motion.LisaMotionMode
 import com.lisa.ai.motion.LisaMotionRouter
 import com.lisa.ai.motion.LisaMotionState
 import com.lisa.ai.offline.LisaCallController
 import com.lisa.ai.skills.LisaSkillExecutor
+import com.lisa.ai.ui.LisaAvatarMood
+import com.lisa.ai.ui.LisaAvatarMoodBridge
 import com.lisa.ai.ui.LisaBottomTab
 import com.lisa.ai.ui.LisaDrawerAction
+import com.lisa.ai.ui.LisaDrawerActionRouter
+import com.lisa.ai.ui.LisaDrawerOutcome
 import com.lisa.ai.ui.LisaMotionAvatar
 import com.lisa.ai.ui.LisaOnboardingPermissions
 import com.lisa.ai.ui.LisaPermissionWizardCard
@@ -98,6 +104,7 @@ import com.lisa.ai.voice.LisaVoiceController
 import com.lisa.ai.voice.LisaVoiceEvent
 import com.lisa.ai.voice.LisaVoicePreset
 import com.lisa.ai.voice.LisaWakeForegroundService
+import com.lisa.ai.voice.LisaWakeModelLoader
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -459,10 +466,38 @@ private fun LisaChatScreen(
         onVoiceStateChanged(isListening, isSpeaking)
     }
 
-    val displayStatus = when {
-        isListening -> "Listening..."
-        isSpeaking -> "Speaking..."
-        else -> statusLabel(uiState)
+    val avatarMood = LisaAvatarMoodBridge.resolve(
+        isListening = isListening,
+        isSpeaking = isSpeaking,
+        isLoading = uiState == LisaUiState.Thinking,
+        hasPendingConfirmation = pendingConfirmation != null,
+    )
+    val displayStatus = LisaAvatarMoodBridge.statusLabel(avatarMood)
+    val syncedMotionState = when {
+        motionState.danceEnabled ||
+            motionState.mode == LisaMotionMode.TURN_LEFT ||
+            motionState.mode == LisaMotionMode.TURN_RIGHT ||
+            motionState.mode == LisaMotionMode.NOD -> motionState
+        avatarMood == LisaAvatarMood.ALERT -> motionState.copy(
+            mode = LisaMotionMode.NOD,
+            energy = 0.85f,
+        )
+        avatarMood == LisaAvatarMood.THINKING -> motionState.copy(
+            mode = LisaMotionMode.IDLE,
+            energy = 0.45f,
+        )
+        avatarMood == LisaAvatarMood.LISTENING -> motionState.copy(
+            mode = LisaMotionMode.LISTENING,
+            energy = 0.65f,
+        )
+        avatarMood == LisaAvatarMood.SPEAKING -> motionState.copy(
+            mode = LisaMotionMode.SPEAKING,
+            energy = 0.85f,
+        )
+        else -> motionState.copy(
+            mode = LisaMotionMode.IDLE,
+            energy = 0.2f,
+        )
     }
     val partialTranscript = (voiceEvent as? LisaVoiceEvent.PartialTranscript)?.text
     val voiceError = (voiceEvent as? LisaVoiceEvent.Error)?.message
@@ -490,8 +525,19 @@ private fun LisaChatScreen(
                         LisaDrawerAction.BROWSER -> onSendMessage("Browser खोलो")
                         LisaDrawerAction.CODING,
                         LisaDrawerAction.GAMES,
-                        LisaDrawerAction.PC_PHONE ->
-                            viewModel.appendAssistantBubble("${action.label} module jald hi add hoga.")
+                        LisaDrawerAction.PC_PHONE -> {
+                            when (
+                                val outcome = LisaDrawerActionRouter.handleSecondaryAction(
+                                    context = context,
+                                    action = action,
+                                )
+                            ) {
+                                is LisaDrawerOutcome.Prompt -> onSendMessage(outcome.text)
+                                is LisaDrawerOutcome.Notice ->
+                                    viewModel.appendAssistantBubble(outcome.message)
+                                LisaDrawerOutcome.Handled -> Unit
+                            }
+                        }
                     }
                 },
             )
@@ -537,7 +583,7 @@ private fun LisaChatScreen(
                 LisaQuickStatusStrip(
                     dateLabel = dateLabel,
                     batteryLabel = batteryLabel,
-                    moodLabel = activePreset.label,
+                    moodLabel = avatarMood.name.lowercase().replaceFirstChar { it.uppercase() },
                     voiceStateLabel = displayStatus,
                     actions = quickActions,
                     onActionClick = { item -> onSendMessage(item.commandText) },
@@ -557,7 +603,7 @@ private fun LisaChatScreen(
                             contentAlignment = Alignment.Center,
                         ) {
                             LisaMotionAvatar(
-                                motionState = motionState,
+                                motionState = syncedMotionState,
                                 onTapAvatar = onMicClick,
                                 avatarSize = 208.dp,
                             )
@@ -725,6 +771,26 @@ private fun LisaChatScreen(
                             onPreviewPreset = onPreviewVoicePreset,
                             onSavedNotice = { journalNotice = it },
                         )
+                        OutlinedButton(
+                            onClick = {
+                                val entries = journalStore.listEntries(limit = 200)
+                                val result = LisaJournalBackupRunner.exportToDownloadsOrFiles(
+                                    context = context,
+                                    store = journalStore,
+                                    entries = entries,
+                                )
+                                journalNotice = result.fold(
+                                    onSuccess = { file ->
+                                        "Backup exported (${entries.size}): ${file.name}"
+                                    },
+                                    onFailure = { err ->
+                                        "Backup failed: ${err.message ?: "error"}"
+                                    },
+                                )
+                            },
+                        ) {
+                            Text("Export Backup")
+                        }
                         if (!journalNotice.isNullOrBlank()) {
                             Text(
                                 text = journalNotice.orEmpty(),
@@ -930,6 +996,7 @@ fun LisaMayaTopBarAndGuard(
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
+    val wakeModelStatus = remember(context) { LisaWakeModelLoader.inspect(context) }
     var wakeGuardEnabled by rememberSaveable {
         mutableStateOf(LisaWakeForegroundService.isEnabled(context))
     }
@@ -1139,6 +1206,15 @@ fun LisaMayaTopBarAndGuard(
                         .padding(start = 8.dp, top = 2.dp, bottom = 2.dp),
                 )
             }
+            Text(
+                text = if (wakeModelStatus.ready) {
+                    "Wake pack ready: ${wakeModelStatus.fileCount} files (${wakeModelStatus.sourceLabel})"
+                } else {
+                    "Wake pack: ${wakeModelStatus.sourceLabel}"
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
         }
     }
 }
@@ -1370,12 +1446,4 @@ private fun readBatteryLabel(context: Context): String {
     val manager = context.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
     val pct = manager?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY) ?: -1
     return if (pct in 0..100) "Battery $pct%" else "Battery --"
-}
-
-private fun statusLabel(state: LisaUiState): String = when (state) {
-    LisaUiState.Idle -> "Ready"
-    LisaUiState.Listening -> "Listening"
-    LisaUiState.Thinking -> "Thinking..."
-    LisaUiState.Speaking -> "Speaking..."
-    is LisaUiState.Error -> "Error"
 }
