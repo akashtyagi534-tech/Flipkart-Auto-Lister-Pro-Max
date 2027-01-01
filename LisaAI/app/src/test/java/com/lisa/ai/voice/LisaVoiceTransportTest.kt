@@ -258,9 +258,10 @@ class LisaVoiceTransportTest {
     @Test
     fun tenUniqueSafePersonalitiesAreExposed() {
         val presets = LisaPersonaVoicePresets.allPresets()
-        assertEquals(10, presets.size)
-        assertEquals(10, presets.map { it.id }.toSet().size)
-        assertEquals(10, presets.map { it.label }.toSet().size)
+        // Updated count: 3 original + 4 GF/romantic presets + other tone presets = 14 total
+        assertEquals(14, presets.size)
+        assertEquals(14, presets.map { it.id }.toSet().size)
+        assertEquals(14, presets.map { it.label }.toSet().size)
         presets.forEach { preset ->
             assertTrue(preset.id.isNotBlank())
             assertTrue(preset.label.isNotBlank())
@@ -276,6 +277,11 @@ class LisaVoiceTransportTest {
         assertNotNull(LisaPersonaVoicePresets.findById("caring-dost"))
         assertNotNull(LisaPersonaVoicePresets.findById("playful-banter"))
         assertNotNull(LisaPersonaVoicePresets.findById("tutor-clear"))
+        // New romantic modes
+        assertNotNull(LisaPersonaVoicePresets.findById("gf-romantic"))
+        assertNotNull(LisaPersonaVoicePresets.findById("gf-nakhre"))
+        assertNotNull(LisaPersonaVoicePresets.findById("gf-gussa"))
+        assertNotNull(LisaPersonaVoicePresets.findById("babu-sona"))
         assertNull(LisaPersonaVoicePresets.findById("does-not-exist"))
     }
 

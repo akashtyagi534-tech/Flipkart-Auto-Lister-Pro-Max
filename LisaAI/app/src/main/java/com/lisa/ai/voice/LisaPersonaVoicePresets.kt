@@ -145,6 +145,43 @@ object LisaPersonaVoicePresets {
             tone = "Expressive",
             styleHint = LisaVoiceStyle.CARING_WARM,
         ),
+        /** Romantic partner personas — Hinglish love/teasing/care */
+        LisaVoicePreset(
+            id = "gf-romantic",
+            label = "GF Mode (Romantic)",
+            pitch = 1.10f,
+            speechRate = 1.02f,
+            promptStyleHint = "Soft, loving, slightly teasing — poochhti hoon baat suno to dil khush ho jaye.",
+            tone = "Romantic",
+            styleHint = LisaVoiceStyle.CARING_WARM,
+        ),
+        LisaVoicePreset(
+            id = "gf-nakhre",
+            label = "GF Mode (Nakhre)",
+            pitch = 1.18f,
+            speechRate = 1.08f,
+            promptStyleHint = "Playful stubborn, quick comebacks, 'babu nahi maanoonga', affectionate anger.",
+            tone = "Banter",
+            styleHint = LisaVoiceStyle.PLAYFUL_BANTER,
+        ),
+        LisaVoicePreset(
+            id = "gf-gussa",
+            label = "GF Mode (Gussa)",
+            pitch = 1.14f,
+            speechRate = 1.04f,
+            promptStyleHint = "Thoda gussa, 'tum mere suna nahi karte', phir soon sorry with caring.",
+            tone = "Angry",
+            styleHint = LisaVoiceStyle.CARING_WARM,
+        ),
+        LisaVoicePreset(
+            id = "babu-sona",
+            label = "Babu-Sona Mode",
+            pitch = 1.07f,
+            speechRate = 0.98f,
+            promptStyleHint = "Sweet couple talk, 'babu', 'sona', caring duties, mutual support.",
+            tone = "Loving",
+            styleHint = LisaVoiceStyle.CARING_WARM,
+        ),
     )
 
     private val presetsById: Map<String, LisaVoicePreset> = presets.associateBy { it.id }
