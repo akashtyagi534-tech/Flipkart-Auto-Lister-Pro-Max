@@ -214,6 +214,8 @@ class MainActivity : ComponentActivity() {
         MutableStateFlow<LisaCommandResult.NeedsConfirmation?>(null)
     private var pendingProPayload: String = ""
     private var pendingSocialPlan: SocialSendPlan? = null
+    private var lastUserMessageText: String = ""
+    private var pendingAttachmentContext: LisaAttachmentContext? = null
     private val socialAutomationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
     private var rawAiReply: String? = null
     private val attachmentContext = mutableStateOf<LisaAttachmentContext?>(null)
@@ -276,19 +278,13 @@ private lateinit var voiceController: LisaVoiceController
             voiceController.bargeIn()
         }
         viewModel.onReply = { reply ->
-            // Use GF persona + attachment engine to format reply, detect mood, sanitize attachment, chunk speech
             val prepared = LisaGfPersonaAndAttachmentEngine.prepareReply(
-                userMessage = reply,
-                rawAiReply = rawAiReply ?: reply,
-                userName = "Babu",
-                attachment = attachmentContext.value,
+                userMessage = lastUserMessageText,
+                rawReply = reply,
+                attachment = pendingAttachmentContext,
             )
-            // Update avatar emotion + voice style
-            val emoState = LisaGfPersonaAndAttachmentEngine.toAvatarEmotionState(prepared)
-            // Speak using the prepared reply's display text + GF voice style
+            pendingAttachmentContext = null
             speakAssistantReply(prepared.displayText)
-            // Update UI state for mood/voice
-            rawAiReply = prepared.displayText  // store for future mood detection
         }
         voiceController.bindCallbacks(
             onInterrupt = {
@@ -2282,14 +2278,15 @@ fun LisaWakeGuardCard(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
+                val rawWakeStatus = LisaWakeForegroundService.lastVoskStatus()
+
+Text(
                     text = if (wakePackReport.ready) {
-                        val lastStatus = LisaWakeForegroundService.lastVoskStatus()
                         when {
                             LisaVoskWakeSetup.isModelReady(context) ->
                                 "Hey Lisa Ready (Vosk offline • ${wakePackReport.detectedFiles.size} files)"
-                            lastStatus.isNotBlank() && !lastStatus.contains("ready", ignoreCase = true) ->
-                                "Wake model issue: $lastStatus"
+                            rawWakeStatus.isNotBlank() && !rawWakeStatus.contains("ready", ignoreCase = true) ->
+                                "Wake model issue: $rawWakeStatus"
                             else ->
                                 "Hey Lisa Ready (Vosk first-start extract • ${wakePackReport.detectedFiles.size} asset)"
                         }
