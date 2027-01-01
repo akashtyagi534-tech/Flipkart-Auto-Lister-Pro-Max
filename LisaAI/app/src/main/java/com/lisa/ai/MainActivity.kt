@@ -90,6 +90,8 @@ import com.lisa.ai.automation.LisaReminderQuickAction
 import com.lisa.ai.avatar.LisaAvatarEmotionEngine
 import com.lisa.ai.avatar.LisaAvatarEmotionState
 import com.lisa.ai.avatar.LisaLipSyncSource
+import com.lisa.ai.companion.LisaAttachmentContext
+import com.lisa.ai.companion.LisaGfPersonaAndAttachmentEngine
 import com.lisa.ai.companion.LisaSocialAccessibilityExecutor
 import com.lisa.ai.companion.LisaSocialDraft
 import com.lisa.ai.companion.LisaSocialNotificationBus
@@ -213,6 +215,8 @@ class MainActivity : ComponentActivity() {
     private var pendingProPayload: String = ""
     private var pendingSocialPlan: SocialSendPlan? = null
     private val socialAutomationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var rawAiReply: String? = null
+    private val attachmentContext = mutableStateOf<LisaAttachmentContext?>(null)
 private lateinit var voiceController: LisaVoiceController
     private lateinit var liveVoiceBridge: LisaLiveVoiceBridge
     private var voiceSettingsStore: LisaVoiceSettingsStore? = null
@@ -262,6 +266,7 @@ private lateinit var voiceController: LisaVoiceController
                 }
                 voiceEvent.value = event
                 if (event is LisaVoiceEvent.FinalTranscript) {
+                    rawAiReply = event.text
                     sendUserMessage(event.text)
                 }
             }
@@ -271,7 +276,19 @@ private lateinit var voiceController: LisaVoiceController
             voiceController.bargeIn()
         }
         viewModel.onReply = { reply ->
-            speakAssistantReply(reply)
+            // Use GF persona + attachment engine to format reply, detect mood, sanitize attachment, chunk speech
+            val prepared = LisaGfPersonaAndAttachmentEngine.prepareReply(
+                userMessage = reply,
+                rawAiReply = rawAiReply ?: reply,
+                userName = "Babu",
+                attachment = attachmentContext.value,
+            )
+            // Update avatar emotion + voice style
+            val emoState = LisaGfPersonaAndAttachmentEngine.toAvatarEmotionState(prepared)
+            // Speak using the prepared reply's display text + GF voice style
+            speakAssistantReply(prepared.displayText)
+            // Update UI state for mood/voice
+            rawAiReply = prepared.displayText  // store for future mood detection
         }
         voiceController.bindCallbacks(
             onInterrupt = {
