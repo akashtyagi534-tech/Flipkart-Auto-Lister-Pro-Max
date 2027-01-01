@@ -90,8 +90,12 @@ import com.lisa.ai.automation.LisaReminderQuickAction
 import com.lisa.ai.avatar.LisaAvatarEmotionEngine
 import com.lisa.ai.avatar.LisaAvatarEmotionState
 import com.lisa.ai.avatar.LisaLipSyncSource
+import com.lisa.ai.companion.LisaSocialAccessibilityExecutor
 import com.lisa.ai.companion.LisaSocialDraft
 import com.lisa.ai.companion.LisaSocialNotificationBus
+import com.lisa.ai.companion.SocialAutomationStatus
+import com.lisa.ai.companion.SocialAutomationStepState
+import com.lisa.ai.companion.SocialSendPlan
 import com.lisa.ai.core.LisaMessageRole
 import com.lisa.ai.core.LisaUiState
 import com.lisa.ai.core.LisaViewModel
@@ -169,6 +173,9 @@ import com.lisa.ai.voice.LisaVoskWakeSetup
 import com.lisa.ai.voice.LisaWakePackValidator
 import com.lisa.ai.voice.LisaWakeSensitivity
 import com.lisa.ai.voice.LisaWakeSettingsStore
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.launch
@@ -204,7 +211,9 @@ class MainActivity : ComponentActivity() {
     private val pendingConfirmation =
         MutableStateFlow<LisaCommandResult.NeedsConfirmation?>(null)
     private var pendingProPayload: String = ""
-    private lateinit var voiceController: LisaVoiceController
+    private var pendingSocialPlan: SocialSendPlan? = null
+    private val socialAutomationScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+private lateinit var voiceController: LisaVoiceController
     private lateinit var liveVoiceBridge: LisaLiveVoiceBridge
     private var voiceSettingsStore: LisaVoiceSettingsStore? = null
     private var pendingLivePrompt: String? = null
@@ -579,6 +588,35 @@ class MainActivity : ComponentActivity() {
         }
     }
 
+    private fun handleSocialSendStatus(status: SocialAutomationStatus) {
+        when (status.state) {
+            SocialAutomationStepState.READY_TO_SEND -> {
+                pendingConfirmation.value = LisaCommandResult.NeedsConfirmation(
+                    actionKey = "social_send:${status.plan?.packageName ?: "unknown"}",
+                    prompt = status.detail,
+                )
+                viewModel.appendAssistantBubble(status.detail)
+                speakAssistantReply(status.detail)
+            }
+            SocialAutomationStepState.SENT -> {
+                pendingSocialPlan = null
+                viewModel.appendAssistantBubble(status.detail)
+                speakAssistantReply(status.detail)
+            }
+            SocialAutomationStepState.FAILED,
+            SocialAutomationStepState.OPENING_APP,
+            SocialAutomationStepState.SEARCHING_CONTACT,
+            SocialAutomationStepState.FILLING_MESSAGE -> {
+                pendingSocialPlan = null
+                viewModel.appendAssistantBubble(status.detail)
+                speakAssistantReply(status.detail)
+            }
+            else -> {
+                pendingSocialPlan = null
+            }
+        }
+    }
+
     private fun confirmShortcut(confirm: LisaCommandResult.NeedsConfirmation) {
         if (confirm.actionKey.startsWith(LisaSocialNotificationBus.CONFIRMATION_PREFIX)) {
             val draftId = confirm.actionKey.removePrefix(
@@ -602,6 +640,28 @@ class MainActivity : ComponentActivity() {
             }
             viewModel.appendAssistantBubble(reply)
             speakAssistantReply(reply)
+            return
+        }
+        // Handle social send-plan confirmations: re-launch Accessibility executor with allowFinalSendClick=true
+        if (confirm.actionKey.startsWith("social_send:")) {
+            val plan = pendingSocialPlan
+            pendingSocialPlan = null
+            pendingConfirmation.value = null
+            if (plan == null) {
+                val reply = "Social send plan ab available nahi hai."
+                viewModel.appendAssistantBubble(reply)
+                speakAssistantReply(reply)
+                return
+            }
+            socialAutomationScope.launch {
+                val status = LisaSocialAccessibilityExecutor.executePlan(
+                    context = applicationContext,
+                    service = LisaAccessibilityService.instance,
+                    plan = plan,
+                    allowFinalSendClick = true,
+                )
+                runOnUiThread { handleSocialSendStatus(status) }
+            }
             return
         }
         if (confirm.actionKey.startsWith(LisaProSkillsEngine.CONFIRMATION_KEY_PREFIX)) {
